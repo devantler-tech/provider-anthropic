@@ -1,0 +1,16 @@
+---
+apiVersion: meta.pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-anthropic
+  annotations:
+    meta.crossplane.io/source: github.com/devantler-tech/provider-anthropic
+    meta.crossplane.io/license: Apache-2.0
+    meta.crossplane.io/description: |
+      A native Crossplane provider for the administration of an Anthropic
+      organization: workspaces, service accounts, and Workload Identity
+      Federation issuers and rules. It authenticates with its own pod's
+      identity, never a stored key.
+spec:
+  capabilities:
+    - SafeStart

@@ -1,0 +1,693 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.0
+  name: federationrules.anthropic.m.crossplane.io
+spec:
+  group: anthropic.m.crossplane.io
+  names:
+    categories:
+    - crossplane
+    - managed
+    - anthropic
+    kind: FederationRule
+    listKind: FederationRuleList
+    plural: federationrules
+    singular: federationrule
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: READY
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Synced')].status
+      name: SYNCED
+      type: string
+    - jsonPath: .spec.forProvider.name
+      name: NAME
+      type: string
+    - jsonPath: .spec.forProvider.oauthScope
+      name: SCOPE
+      type: string
+    - jsonPath: .metadata.annotations.crossplane\.io/external-name
+      name: EXTERNAL-NAME
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          A FederationRule lets identity tokens of a FederationIssuer that meet its
+          match conditions mint Anthropic OAuth tokens that act as its target
+          ServiceAccount. Its external name is the rule ID (fdrl_...). A
+          FederationRule without one adopts the organization's live rule named
+          spec.forProvider.name, if there is one. Its connection secret holds
+          FEDERATION_RULE_ID, ORGANIZATION_ID, SERVICE_ACCOUNT_ID and WORKSPACE_ID
+          (empty when the rule applies to all workspaces): what a workload needs for
+          its own token exchange. Deleting it archives the rule.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: A FederationRuleSpec defines the desired state of a FederationRule.
+            properties:
+              forProvider:
+                description: |-
+                  FederationRuleParameters are the configurable fields of a FederationRule.
+                  An optional field left unset is not managed: the provider fills in
+                  description and tokenLifetimeSeconds from Anthropic (late initialization)
+                  when the management policies include LateInitialize.
+                properties:
+                  appliesToAllWorkspaces:
+                    description: |-
+                      AppliesToAllWorkspaces enables the rule in every workspace of the
+                      organization, including later ones. A workload then has to name the
+                      workspace in its token exchange.
+                    type: boolean
+                  description:
+                    description: Description of the rule.
+                    maxLength: 2000
+                    type: string
+                  issuerId:
+                    description: |-
+                      IssuerID of the federation issuer whose tokens the rule accepts
+                      (fdis_...). Immutable once set.
+                    maxLength: 255
+                    pattern: ^fdis_
+                    type: string
+                  issuerIdRef:
+                    description: IssuerIDRef references a FederationIssuer to fill
+                      issuerId with.
+                    properties:
+                      name:
+                        description: Name of the referenced object.
+                        type: string
+                      namespace:
+                        description: Namespace of the referenced object
+                        type: string
+                      policy:
+                        description: Policies for referencing.
+                        properties:
+                          resolution:
+                            default: Required
+                            description: |-
+                              Resolution specifies whether resolution of this reference is required.
+                              The default is 'Required', which means the reconcile will fail if the
+                              reference cannot be resolved. 'Optional' means this reference will be
+                              a no-op if it cannot be resolved.
+                            enum:
+                            - Required
+                            - Optional
+                            type: string
+                          resolve:
+                            description: |-
+                              Resolve specifies when this reference should be resolved. The default
+                              is 'IfNotPresent', which will attempt to resolve the reference only when
+                              the corresponding field is not present. Use 'Always' to resolve the
+                              reference on every reconcile.
+                            enum:
+                            - Always
+                            - IfNotPresent
+                            type: string
+                        type: object
+                    required:
+                    - name
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
+                  issuerIdSelector:
+                    description: IssuerIDSelector selects a FederationIssuer to fill
+                      issuerId with.
+                    properties:
+                      matchControllerRef:
+                        description: |-
+                          MatchControllerRef ensures an object with the same controller reference
+                          as the selecting object is selected.
+                        type: boolean
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: MatchLabels ensures an object with matching labels
+                          is selected.
+                        type: object
+                      namespace:
+                        description: Namespace for the selector
+                        type: string
+                      policy:
+                        description: Policies for selection.
+                        properties:
+                          resolution:
+                            default: Required
+                            description: |-
+                              Resolution specifies whether resolution of this reference is required.
+                              The default is 'Required', which means the reconcile will fail if the
+                              reference cannot be resolved. 'Optional' means this reference will be
+                              a no-op if it cannot be resolved.
+                            enum:
+                            - Required
+                            - Optional
+                            type: string
+                          resolve:
+                            description: |-
+                              Resolve specifies when this reference should be resolved. The default
+                              is 'IfNotPresent', which will attempt to resolve the reference only when
+                              the corresponding field is not present. Use 'Always' to resolve the
+                              reference on every reconcile.
+                            enum:
+                            - Always
+                            - IfNotPresent
+                            type: string
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
+                  match:
+                    description: Match holds the conditions a token must meet for
+                      the rule to apply.
+                    properties:
+                      audience:
+                        description: |-
+                          Audience must be one of the token's aud values. Anthropic expects its
+                          own audience for the issuer when it is unset.
+                        maxLength: 1024
+                        minLength: 1
+                        type: string
+                      claims:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Claims are exact string values that top-level claims of the token must
+                          have.
+                        maxProperties: 64
+                        minProperties: 1
+                        type: object
+                      condition:
+                        description: |-
+                          Condition is a CEL expression over the token's claims that must
+                          evaluate to true.
+                        maxLength: 4096
+                        minLength: 1
+                        type: string
+                      subjectPrefix:
+                        description: |-
+                          SubjectPrefix matches the token's sub claim exactly, or as a prefix
+                          when it ends with *. A lone * is rejected.
+                        maxLength: 1024
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: subjectPrefix cannot be a lone *
+                          rule: self != '*'
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set at least one of subjectPrefix, claims and condition
+                      rule: has(self.subjectPrefix) || has(self.claims) || has(self.condition)
+                  name:
+                    description: |-
+                      Name of the rule: lowercase letters, digits and hyphens, unique within
+                      the organization.
+                    maxLength: 255
+                    minLength: 1
+                    pattern: ^[a-z0-9-]+$
+                    type: string
+                  oauthScope:
+                    description: |-
+                      OAuthScope of the minted tokens. Anthropic lets a federated caller
+                      manage only rules with these two scopes; rules with other scopes,
+                      such as the org:admin rule this provider itself uses, are made in the
+                      Claude Console.
+                    enum:
+                    - workspace:developer
+                    - workspace:inference
+                    type: string
+                  target:
+                    description: |-
+                      Target is the service account the minted tokens act as. It must be a
+                      member of the rule's workspace.
+                    properties:
+                      serviceAccountId:
+                        description: ServiceAccountID of the target service account
+                          (svac_...).
+                        maxLength: 255
+                        pattern: ^svac_
+                        type: string
+                      serviceAccountIdRef:
+                        description: ServiceAccountIDRef references a ServiceAccount
+                          to fill serviceAccountId with.
+                        properties:
+                          name:
+                            description: Name of the referenced object.
+                            type: string
+                          namespace:
+                            description: Namespace of the referenced object
+                            type: string
+                          policy:
+                            description: Policies for referencing.
+                            properties:
+                              resolution:
+                                default: Required
+                                description: |-
+                                  Resolution specifies whether resolution of this reference is required.
+                                  The default is 'Required', which means the reconcile will fail if the
+                                  reference cannot be resolved. 'Optional' means this reference will be
+                                  a no-op if it cannot be resolved.
+                                enum:
+                                - Required
+                                - Optional
+                                type: string
+                              resolve:
+                                description: |-
+                                  Resolve specifies when this reference should be resolved. The default
+                                  is 'IfNotPresent', which will attempt to resolve the reference only when
+                                  the corresponding field is not present. Use 'Always' to resolve the
+                                  reference on every reconcile.
+                                enum:
+                                - Always
+                                - IfNotPresent
+                                type: string
+                            type: object
+                        required:
+                        - name
+                        type: object
+                        x-kubernetes-validations:
+                        - message: 'references and selectors stay in the resource''s
+                            own namespace: leave namespace unset'
+                          rule: '!has(self.__namespace__)'
+                      serviceAccountIdSelector:
+                        description: ServiceAccountIDSelector selects a ServiceAccount
+                          to fill serviceAccountId with.
+                        properties:
+                          matchControllerRef:
+                            description: |-
+                              MatchControllerRef ensures an object with the same controller reference
+                              as the selecting object is selected.
+                            type: boolean
+                          matchLabels:
+                            additionalProperties:
+                              type: string
+                            description: MatchLabels ensures an object with matching
+                              labels is selected.
+                            type: object
+                          namespace:
+                            description: Namespace for the selector
+                            type: string
+                          policy:
+                            description: Policies for selection.
+                            properties:
+                              resolution:
+                                default: Required
+                                description: |-
+                                  Resolution specifies whether resolution of this reference is required.
+                                  The default is 'Required', which means the reconcile will fail if the
+                                  reference cannot be resolved. 'Optional' means this reference will be
+                                  a no-op if it cannot be resolved.
+                                enum:
+                                - Required
+                                - Optional
+                                type: string
+                              resolve:
+                                description: |-
+                                  Resolve specifies when this reference should be resolved. The default
+                                  is 'IfNotPresent', which will attempt to resolve the reference only when
+                                  the corresponding field is not present. Use 'Always' to resolve the
+                                  reference on every reconcile.
+                                enum:
+                                - Always
+                                - IfNotPresent
+                                type: string
+                            type: object
+                        type: object
+                        x-kubernetes-validations:
+                        - message: 'references and selectors stay in the resource''s
+                            own namespace: leave namespace unset'
+                          rule: '!has(self.__namespace__)'
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set serviceAccountId, serviceAccountIdRef or serviceAccountIdSelector
+                      rule: has(self.serviceAccountId) || has(self.serviceAccountIdRef)
+                        || has(self.serviceAccountIdSelector)
+                  tokenLifetimeSeconds:
+                    description: TokenLifetimeSeconds of the minted tokens. Anthropic
+                      defaults it to 3600.
+                    format: int64
+                    maximum: 86400
+                    minimum: 60
+                    type: integer
+                  workspaceId:
+                    description: |-
+                      WorkspaceID is the one workspace (wrkspc_...) the rule mints tokens
+                      for. The provider makes it the rule's only enabled workspace. Exactly
+                      one of this (or workspaceIdRef or workspaceIdSelector) and
+                      appliesToAllWorkspaces: true is required.
+                    maxLength: 255
+                    pattern: ^wrkspc_
+                    type: string
+                  workspaceIdRef:
+                    description: WorkspaceIDRef references a Workspace to fill workspaceId
+                      with.
+                    properties:
+                      name:
+                        description: Name of the referenced object.
+                        type: string
+                      namespace:
+                        description: Namespace of the referenced object
+                        type: string
+                      policy:
+                        description: Policies for referencing.
+                        properties:
+                          resolution:
+                            default: Required
+                            description: |-
+                              Resolution specifies whether resolution of this reference is required.
+                              The default is 'Required', which means the reconcile will fail if the
+                              reference cannot be resolved. 'Optional' means this reference will be
+                              a no-op if it cannot be resolved.
+                            enum:
+                            - Required
+                            - Optional
+                            type: string
+                          resolve:
+                            description: |-
+                              Resolve specifies when this reference should be resolved. The default
+                              is 'IfNotPresent', which will attempt to resolve the reference only when
+                              the corresponding field is not present. Use 'Always' to resolve the
+                              reference on every reconcile.
+                            enum:
+                            - Always
+                            - IfNotPresent
+                            type: string
+                        type: object
+                    required:
+                    - name
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
+                  workspaceIdSelector:
+                    description: WorkspaceIDSelector selects a Workspace to fill workspaceId
+                      with.
+                    properties:
+                      matchControllerRef:
+                        description: |-
+                          MatchControllerRef ensures an object with the same controller reference
+                          as the selecting object is selected.
+                        type: boolean
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: MatchLabels ensures an object with matching labels
+                          is selected.
+                        type: object
+                      namespace:
+                        description: Namespace for the selector
+                        type: string
+                      policy:
+                        description: Policies for selection.
+                        properties:
+                          resolution:
+                            default: Required
+                            description: |-
+                              Resolution specifies whether resolution of this reference is required.
+                              The default is 'Required', which means the reconcile will fail if the
+                              reference cannot be resolved. 'Optional' means this reference will be
+                              a no-op if it cannot be resolved.
+                            enum:
+                            - Required
+                            - Optional
+                            type: string
+                          resolve:
+                            description: |-
+                              Resolve specifies when this reference should be resolved. The default
+                              is 'IfNotPresent', which will attempt to resolve the reference only when
+                              the corresponding field is not present. Use 'Always' to resolve the
+                              reference on every reconcile.
+                            enum:
+                            - Always
+                            - IfNotPresent
+                            type: string
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
+                required:
+                - match
+                - name
+                - oauthScope
+                - target
+                type: object
+                x-kubernetes-validations:
+                - message: set spec.forProvider.issuerId, issuerIdRef or issuerIdSelector
+                  rule: has(self.issuerId) || has(self.issuerIdRef) || has(self.issuerIdSelector)
+                - message: 'spec.forProvider.issuerId is immutable once set: Anthropic
+                    cannot move a rule to another issuer'
+                  rule: '!has(oldSelf.issuerId) || (has(self.issuerId) && self.issuerId
+                    == oldSelf.issuerId)'
+                - message: 'set exactly one of spec.forProvider.workspaceId (or workspaceIdRef
+                    or workspaceIdSelector) and spec.forProvider.appliesToAllWorkspaces:
+                    true'
+                  rule: (has(self.appliesToAllWorkspaces) && self.appliesToAllWorkspaces)
+                    != (has(self.workspaceId) || has(self.workspaceIdRef) || has(self.workspaceIdSelector))
+              managementPolicies:
+                default:
+                - '*'
+                description: |-
+                  THIS IS A BETA FIELD. It is on by default but can be opted out
+                  through a Crossplane feature flag.
+                  ManagementPolicies specify the array of actions Crossplane is allowed to
+                  take on the managed and external resources.
+                  See the design doc for more information: https://github.com/crossplane/crossplane/blob/499895a25d1a1a0ba1604944ef98ac7a1a71f197/design/design-doc-observe-only-resources.md?plain=1#L223
+                  and this one: https://github.com/crossplane/crossplane/blob/444267e84783136daa93568b364a5f01228cacbe/design/one-pager-ignore-changes.md
+                items:
+                  description: |-
+                    A ManagementAction represents an action that the Crossplane controllers
+                    can take on an external resource.
+                  enum:
+                  - Observe
+                  - Create
+                  - Update
+                  - Delete
+                  - LateInitialize
+                  - '*'
+                  type: string
+                type: array
+              providerConfigRef:
+                default:
+                  kind: ClusterProviderConfig
+                  name: default
+                description: |-
+                  ProviderConfigReference specifies how the provider that will be used to
+                  create, observe, update, and delete this managed resource should be
+                  configured.
+                properties:
+                  kind:
+                    description: Kind of the referenced object.
+                    type: string
+                  name:
+                    description: Name of the referenced object.
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
+              writeConnectionSecretToRef:
+                description: |-
+                  WriteConnectionSecretToReference specifies the namespace and name of a
+                  Secret to which any connection details for this managed resource should
+                  be written. Connection details frequently include the endpoint, username,
+                  and password required to connect to the managed resource.
+                properties:
+                  name:
+                    description: Name of the secret.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - forProvider
+            type: object
+          status:
+            description: A FederationRuleStatus represents the observed state of a
+              FederationRule.
+            properties:
+              atProvider:
+                description: FederationRuleObservation is the observed state of a
+                  FederationRule.
+                properties:
+                  appliesToAllWorkspaces:
+                    description: AppliesToAllWorkspaces is true when the rule is enabled
+                      in every workspace.
+                    type: boolean
+                  archivedAt:
+                    description: ArchivedAt is when the rule was archived.
+                    format: date-time
+                    type: string
+                  createdAt:
+                    description: CreatedAt is when the rule was created.
+                    format: date-time
+                    type: string
+                  description:
+                    description: Description of the rule.
+                    type: string
+                  id:
+                    description: ID of the rule (fdrl_...).
+                    type: string
+                  issuerId:
+                    description: IssuerID of the rule.
+                    type: string
+                  match:
+                    description: |-
+                      Match is what the rule matches, in the form of spec.forProvider.match.
+                      Copy it into the spec to manage an adopted rule without changing it.
+                    properties:
+                      audience:
+                        description: |-
+                          Audience must be one of the token's aud values. Anthropic expects its
+                          own audience for the issuer when it is unset.
+                        maxLength: 1024
+                        minLength: 1
+                        type: string
+                      claims:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Claims are exact string values that top-level claims of the token must
+                          have.
+                        maxProperties: 64
+                        minProperties: 1
+                        type: object
+                      condition:
+                        description: |-
+                          Condition is a CEL expression over the token's claims that must
+                          evaluate to true.
+                        maxLength: 4096
+                        minLength: 1
+                        type: string
+                      subjectPrefix:
+                        description: |-
+                          SubjectPrefix matches the token's sub claim exactly, or as a prefix
+                          when it ends with *. A lone * is rejected.
+                        maxLength: 1024
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: subjectPrefix cannot be a lone *
+                          rule: self != '*'
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set at least one of subjectPrefix, claims and condition
+                      rule: has(self.subjectPrefix) || has(self.claims) || has(self.condition)
+                  name:
+                    description: Name of the rule.
+                    type: string
+                  oauthScope:
+                    description: OAuthScope of the rule.
+                    type: string
+                  serviceAccountId:
+                    description: ServiceAccountID the rule's tokens act as.
+                    type: string
+                  tokenLifetimeSeconds:
+                    description: TokenLifetimeSeconds of the rule.
+                    format: int64
+                    type: integer
+                  workspaceIds:
+                    description: |-
+                      WorkspaceIDs the rule is enabled in, including a legacy single
+                      workspace binding.
+                    items:
+                      type: string
+                    type: array
+                type: object
+              conditions:
+                description: Conditions of the resource.
+                items:
+                  description: A Condition that may apply to a resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        LastTransitionTime is the last time this condition transitioned from one
+                        status to another.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        A Message containing details about this condition's last transition from
+                        one status to another, if any.
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        ObservedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: A Reason for this condition's last transition from
+                        one status to another.
+                      type: string
+                    status:
+                      description: Status of this condition; is it currently True,
+                        False, or Unknown?
+                      type: string
+                    type:
+                      description: |-
+                        Type of this condition. At most one of each condition type may apply to
+                        a resource at any point in time.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              lastHandledReconcileAt:
+                description: |-
+                  LastHandledReconcileAt holds the value of the most recent
+                  reconcile-requested-at annotation token that the controller has
+                  processed. Users can compare this to the annotation to determine
+                  whether a reconcile request has been handled.
+                type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the latest metadata.generation
+                  which resulted in either a ready state, or stalled due to error
+                  it can not recover from without human intervention.
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
