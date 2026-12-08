@@ -36,10 +36,13 @@ type Lookup[O any] struct {
 // Find returns the live object that mg manages, or nil when there is none.
 //
 // An external name with the kind's ID prefix names the object; an object
-// that Anthropic does not know, or that is archived, does not exist. Find
-// then drops that ID from mg's external name: the reconciler saves mg before
-// it creates a replacement, so if the create's response is lost, the next
-// Find adopts the replacement by name instead of creating another one.
+// that Anthropic does not know, or that is archived, does not exist. When
+// mg's management policies let the provider create, Find then drops that ID
+// from mg's external name: the reconciler saves mg before it creates a
+// replacement, so if the create's response is lost, the next Find adopts the
+// replacement by name instead of creating another one. Without Create the ID
+// stays: no replacement comes, and adopting another object of that name would
+// let Update and Delete change an object the resource never named.
 // Without such an external name, Find adopts the only live object named
 // name: it sets mg's external name to the object's ID and reports adopted,
 // so that the reconciler saves it. Several live objects with that name are
@@ -47,7 +50,7 @@ type Lookup[O any] struct {
 func Find[O any](ctx context.Context, mg resource.Managed, name string, l Lookup[O]) (obj *O, adopted bool, err error) {
 	if id := meta.GetExternalName(mg); strings.HasPrefix(id, l.Prefix) {
 		o, err := l.byID(ctx, id)
-		if err == nil && o == nil {
+		if err == nil && o == nil && Creates(mg) {
 			meta.RemoveAnnotations(mg, meta.AnnotationKeyExternalName)
 		}
 		return o, false, err
@@ -124,6 +127,13 @@ func Drift(fields map[string]bool) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// Creates reports whether mg's management policies let the provider create
+// its object. Without policies every action is taken.
+func Creates(mg resource.Managed) bool {
+	p := mg.GetManagementPolicies()
+	return len(p) == 0 || slices.Contains(p, xpv2.ManagementActionAll) || slices.Contains(p, xpv2.ManagementActionCreate)
 }
 
 // LateInitializes reports whether mg's management policies let the provider

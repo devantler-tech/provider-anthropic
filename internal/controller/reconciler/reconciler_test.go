@@ -293,3 +293,47 @@ func TestFindForgetsGoneID(t *testing.T) {
 		t.Fatalf("Find() = %+v, adopted %v, %v; want the replacement %s adopted", got, adopted, err, replacement.ID)
 	}
 }
+
+// TestFindKeepsGoneIDWithoutCreate covers management policies that leave out
+// Create: the provider never makes a replacement, so dropping the gone ID would
+// only switch the resource to another object of the same name, which Update
+// and Delete would then change. The ID stays, and the object stays gone.
+func TestFindKeepsGoneIDWithoutCreate(t *testing.T) {
+	srv := anthropictest.New(t)
+	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc(mrNamespace)).Build()
+	c, err := NewClient(context.Background(), kube, &tracker{}, newPool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := Lookup[anthropic.Workspace]{
+		Kind: "workspace", Prefix: anthropic.WorkspaceIDPrefix, Get: c.GetWorkspace, List: c.ListWorkspaces,
+		ID: func(w *anthropic.Workspace) string { return w.ID }, Name: func(w *anthropic.Workspace) string { return w.Name },
+		Archived: (*anthropic.Workspace).Archived,
+	}
+	old := srv.AddWorkspace("apps")
+	srv.Lock()
+	old.ArchivedAt = ptr.To(old.CreatedAt)
+	srv.Unlock()
+	srv.AddWorkspace("apps")
+
+	policies := map[string]xpv2.ManagementPolicies{
+		"ObserveOnly":           {xpv2.ManagementActionObserve},
+		"ObserveLateInitialize": {xpv2.ManagementActionObserve, xpv2.ManagementActionLateInitialize},
+		"NoCreate":              {xpv2.ManagementActionObserve, xpv2.ManagementActionUpdate, xpv2.ManagementActionDelete, xpv2.ManagementActionLateInitialize},
+	}
+	for name, p := range policies {
+		t.Run(name, func(t *testing.T) {
+			mg := workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind)
+			mg.SetManagementPolicies(p)
+			meta.SetExternalName(mg, old.ID)
+			for range 2 {
+				if got, adopted, err := Find(context.Background(), mg, "apps", lookup); err != nil || got != nil || adopted {
+					t.Fatalf("Find() = %v, adopted %v, %v; want the pinned workspace gone and nothing adopted", got, adopted, err)
+				}
+			}
+			if id := meta.GetExternalName(mg); id != old.ID {
+				t.Fatalf("external name = %q, want the pinned ID %s kept", id, old.ID)
+			}
+		})
+	}
+}
