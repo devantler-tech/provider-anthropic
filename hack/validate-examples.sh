@@ -64,15 +64,21 @@ kubectl wait --for=condition=Established --timeout=120s -f "${CRD_DIR}" >/dev/nu
 log "    $(find "${CRD_DIR}" -name '*.yaml' | wc -l | tr -d ' ') CRDs established"
 
 # Collect the manifests up front so an enumeration failure surfaces as a failure
-# rather than as an empty loop that exits 0.
+# rather than as an empty or partial loop that exits 0. The listing is checked
+# before the loop: a process substitution would drop find's exit status, so a
+# find that fails partway would pass on a partial list.
 #
 # Every file under examples/ is enumerated, not just the YAML ones, so that a
 # file with another extension cannot escape the validated-or-excluded
 # accounting below. The credential Secrets are validated like the rest.
+listing="$(cd "${REPO_ROOT}" && find examples -type f | sort)" ||
+	fail "cannot list every file under examples/"
 manifests=()
 while IFS= read -r file; do
-	manifests+=("${file}")
-done < <(cd "${REPO_ROOT}" && find examples -type f | sort)
+	if [[ -n "${file}" ]]; then
+		manifests+=("${file}")
+	fi
+done <<<"${listing}"
 
 ((${#manifests[@]} > 0)) || fail "no example manifests found under examples/ — enumeration failed"
 
