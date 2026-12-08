@@ -13,7 +13,7 @@ import (
 
 // Package type metadata.
 const (
-	Group   = "healthchecks.m.crossplane.io"
+	Group   = "anthropic.m.crossplane.io"
 	Version = "v1alpha1"
 )
 
@@ -23,13 +23,6 @@ var (
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme
 	SchemeBuilder = &scheme.Builder{GroupVersion: SchemeGroupVersion}
-)
-
-// ProviderConfig type metadata.
-var (
-	ProviderConfigKind             = reflect.TypeOf(ProviderConfig{}).Name()
-	ProviderConfigGroupKind        = schema.GroupKind{Group: Group, Kind: ProviderConfigKind}.String()
-	ProviderConfigGroupVersionKind = SchemeGroupVersion.WithKind(ProviderConfigKind)
 )
 
 // ProviderConfigUsage type metadata.
@@ -48,16 +41,39 @@ var (
 	ClusterProviderConfigGroupVersionKind = SchemeGroupVersion.WithKind(ClusterProviderConfigKind)
 )
 
-// Check type metadata.
+// Workspace type metadata.
 var (
-	CheckKind             = reflect.TypeOf(Check{}).Name()
-	CheckGroupKind        = schema.GroupKind{Group: Group, Kind: CheckKind}.String()
-	CheckGroupVersionKind = SchemeGroupVersion.WithKind(CheckKind)
+	WorkspaceKind             = reflect.TypeOf(Workspace{}).Name()
+	WorkspaceGroupKind        = schema.GroupKind{Group: Group, Kind: WorkspaceKind}.String()
+	WorkspaceGroupVersionKind = SchemeGroupVersion.WithKind(WorkspaceKind)
+)
+
+// ServiceAccount type metadata.
+var (
+	ServiceAccountKind             = reflect.TypeOf(ServiceAccount{}).Name()
+	ServiceAccountGroupKind        = schema.GroupKind{Group: Group, Kind: ServiceAccountKind}.String()
+	ServiceAccountGroupVersionKind = SchemeGroupVersion.WithKind(ServiceAccountKind)
+)
+
+// FederationIssuer type metadata.
+var (
+	FederationIssuerKind             = reflect.TypeOf(FederationIssuer{}).Name()
+	FederationIssuerGroupKind        = schema.GroupKind{Group: Group, Kind: FederationIssuerKind}.String()
+	FederationIssuerGroupVersionKind = SchemeGroupVersion.WithKind(FederationIssuerKind)
+)
+
+// FederationRule type metadata.
+var (
+	FederationRuleKind             = reflect.TypeOf(FederationRule{}).Name()
+	FederationRuleGroupKind        = schema.GroupKind{Group: Group, Kind: FederationRuleKind}.String()
+	FederationRuleGroupVersionKind = SchemeGroupVersion.WithKind(FederationRuleKind)
 )
 
 func init() {
-	SchemeBuilder.Register(&ProviderConfig{}, &ProviderConfigList{})
 	SchemeBuilder.Register(&ProviderConfigUsage{}, &ProviderConfigUsageList{})
 	SchemeBuilder.Register(&ClusterProviderConfig{}, &ClusterProviderConfigList{})
-	SchemeBuilder.Register(&Check{}, &CheckList{})
+	SchemeBuilder.Register(&Workspace{}, &WorkspaceList{})
+	SchemeBuilder.Register(&ServiceAccount{}, &ServiceAccountList{})
+	SchemeBuilder.Register(&FederationIssuer{}, &FederationIssuerList{})
+	SchemeBuilder.Register(&FederationRule{}, &FederationRuleList{})
 }

@@ -1,0 +1,18 @@
+---
+# A workspace for the apps team that keeps inference in the US. A live
+# workspace already named "apps" is adopted instead of created; to manage a
+# particular one, set the crossplane.io/external-name annotation to its ID.
+# Deleting this resource archives the workspace.
+apiVersion: anthropic.m.crossplane.io/v1alpha1
+kind: Workspace
+metadata:
+  name: apps
+  namespace: anthropic-admin
+spec:
+  forProvider:
+    name: apps
+    displayColor: "#6C5BB9"
+    dataResidency:
+      allowedInferenceGeos:
+        - us
+      defaultInferenceGeo: us

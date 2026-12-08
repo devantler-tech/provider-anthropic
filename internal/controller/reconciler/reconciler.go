@@ -2,13 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package reconciler holds what every Healthchecks managed resource
-// controller shares: resolving the ProviderConfig to a Healthchecks client,
-// and wiring a crossplane-runtime managed reconciler with safe-start support.
+// Package reconciler holds what every Anthropic managed resource controller
+// shares: resolving the ClusterProviderConfig to an Anthropic client behind
+// its namespace allow-list, adopting objects by name, and wiring a
+// crossplane-runtime managed reconciler with safe-start support.
 package reconciler
 
 import (
 	"context"
+	"slices"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/errors"
@@ -19,112 +21,88 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	apisv1alpha1 "github.com/devantler-tech/provider-healthchecks/apis/v1alpha1"
-	"github.com/devantler-tech/provider-healthchecks/internal/clients/healthchecks"
+	apisv1alpha1 "github.com/devantler-tech/provider-anthropic/apis/v1alpha1"
+	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
 )
 
 const (
-	errTrackPCUsage     = "cannot track ProviderConfig usage"
-	errGetPC            = "cannot get ProviderConfig"
+	errNoProviderConfig = "no providerConfigRef is set"
+	errNotCluster       = "providerConfigRef.kind must be ClusterProviderConfig: this provider has no namespaced ProviderConfig, because its Anthropic identity is the provider pod's own and must not be usable by every namespace"
 	errGetCPC           = "cannot get ClusterProviderConfig"
-	errGetCreds         = "cannot get credentials"
-	errParseCreds       = "cannot parse credentials"
-	errNewClient        = "cannot create Healthchecks client"
-	errNamespacedSource = "a ProviderConfig must read its credentials from a Secret (spec.credentials.source: Secret with a secretRef); use a ClusterProviderConfig for other sources"
-	// errNamespacedBaseURL does not repeat the base URL, which is part of
-	// the credentials.
-	errNamespacedBaseURL = "a ProviderConfig may only use the hosted Healthchecks: leave baseURL out of its credentials, and use a ClusterProviderConfig for a self-hosted Healthchecks"
+	errNotAllowed       = "namespace %q is not in spec.allowedNamespaces of ClusterProviderConfig %q: managed resources here would act as an Anthropic organization admin"
+	errTrackPCUsage     = "cannot track ClusterProviderConfig usage"
+	errNotSecret        = "the ClusterProviderConfig's spec.credentials.source must be Secret"
+	errGetSecret        = "cannot get the federation settings Secret of the ClusterProviderConfig"
+	errParseFederation  = "cannot parse the federation settings of the ClusterProviderConfig"
 )
 
-// A Tracker records that a managed resource uses its ProviderConfig.
+// A Tracker records that a managed resource uses its ClusterProviderConfig.
 type Tracker interface {
 	Track(ctx context.Context, mg resource.ModernManaged) error
 }
 
-// NewClient returns a Healthchecks client for the ProviderConfig or
-// ClusterProviderConfig that mg references, after recording the usage.
-func NewClient(ctx context.Context, kube client.Client, usage Tracker, mg resource.ModernManaged, opts ...healthchecks.Option) (*healthchecks.Client, error) {
+// NewClient returns the Anthropic client of the ClusterProviderConfig that mg
+// references. Whoever can create these managed resources acts as an
+// Anthropic organization admin, so it refuses, before any call to Anthropic
+// and before recording any usage, a managed resource whose namespace the
+// ClusterProviderConfig does not allow.
+func NewClient(ctx context.Context, kube client.Client, usage Tracker, pool *anthropic.Pool, mg resource.ModernManaged) (*anthropic.Client, error) {
+	ref := mg.GetProviderConfigReference()
+	if ref == nil {
+		return nil, errors.New(errNoProviderConfig)
+	}
+	if ref.Kind != apisv1alpha1.ClusterProviderConfigKind {
+		return nil, errors.New(errNotCluster)
+	}
+	cpc := &apisv1alpha1.ClusterProviderConfig{}
+	if err := kube.Get(ctx, types.NamespacedName{Name: ref.Name}, cpc); err != nil {
+		return nil, errors.Wrap(err, errGetCPC)
+	}
+	if !slices.Contains(cpc.Spec.AllowedNamespaces, mg.GetNamespace()) {
+		return nil, errors.Errorf(errNotAllowed, mg.GetNamespace(), cpc.GetName())
+	}
 	if err := usage.Track(ctx, mg); err != nil {
 		return nil, errors.Wrap(err, errTrackPCUsage)
 	}
-	cd, err := credentialsOf(ctx, kube, mg)
+	cd := cpc.Spec.Credentials
+	if cd.Source != xpv2.CredentialsSourceSecret {
+		return nil, errors.New(errNotSecret)
+	}
+	s := &corev1.Secret{}
+	if err := kube.Get(ctx, types.NamespacedName{Namespace: cd.SecretRef.Namespace, Name: cd.SecretRef.Name}, s); err != nil {
+		return nil, errors.Wrap(err, errGetSecret)
+	}
+	fed, err := anthropic.ParseFederation(s.Data, ptr.Deref(cd.SecretRef.Key, ""))
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, errParseFederation)
 	}
-	data, err := resource.CommonCredentialExtractor(ctx, cd.Source, kube, cd.CommonCredentialSelectors)
-	if err != nil {
-		return nil, errors.Wrap(err, errGetCreds)
-	}
-	creds, err := healthchecks.ParseCredentials(data)
-	if err != nil {
-		return nil, errors.Wrap(err, errParseCreds)
-	}
-	// A namespaced ProviderConfig talks only to the hosted service. Another
-	// base URL would let whoever can write a Secret in that namespace make
-	// the provider send requests to any address it can reach and report part
-	// of the answer back.
-	if mg.GetProviderConfigReference().Kind == apisv1alpha1.ProviderConfigKind && creds.BaseURL != healthchecks.DefaultBaseURL {
-		return nil, errors.New(errNamespacedBaseURL)
-	}
-	c, err := healthchecks.New(creds, opts...)
-	return c, errors.Wrap(err, errNewClient)
-}
-
-// credentialsOf returns the credentials source of the ProviderConfig or
-// ClusterProviderConfig that mg references.
-func credentialsOf(ctx context.Context, kube client.Client, mg resource.ModernManaged) (apisv1alpha1.ProviderCredentials, error) {
-	ref := mg.GetProviderConfigReference()
-	if ref == nil {
-		return apisv1alpha1.ProviderCredentials{}, errors.New("no providerConfigRef is set")
-	}
-	switch ref.Kind {
-	case apisv1alpha1.ProviderConfigKind:
-		pc := &apisv1alpha1.ProviderConfig{}
-		if err := kube.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: mg.GetNamespace()}, pc); err != nil {
-			return apisv1alpha1.ProviderCredentials{}, errors.Wrap(err, errGetPC)
-		}
-		// A namespaced ProviderConfig may only read a Secret in its own
-		// namespace, so that it cannot reach credentials of another
-		// namespace or the provider pod's environment and filesystem.
-		cd := pc.Spec.Credentials
-		if cd.Source != xpv2.CredentialsSourceSecret || cd.SecretRef == nil {
-			return apisv1alpha1.ProviderCredentials{}, errors.New(errNamespacedSource)
-		}
-		secretRef := *cd.SecretRef
-		secretRef.Namespace = pc.GetNamespace()
-		cd.SecretRef = &secretRef
-		return cd, nil
-	case apisv1alpha1.ClusterProviderConfigKind:
-		cpc := &apisv1alpha1.ClusterProviderConfig{}
-		if err := kube.Get(ctx, types.NamespacedName{Name: ref.Name}, cpc); err != nil {
-			return apisv1alpha1.ProviderCredentials{}, errors.Wrap(err, errGetCPC)
-		}
-		return cpc.Spec.Credentials, nil
-	default:
-		return apisv1alpha1.ProviderCredentials{}, errors.Errorf("unsupported provider config kind: %s", ref.Kind)
-	}
+	return pool.Client(cpc.GetName(), fed), nil
 }
 
 // A Connector produces the external client of one managed resource kind.
 type Connector[T resource.ModernManaged] struct {
 	Kube  client.Client
 	Usage Tracker
-	// External builds the kind's external client from a Healthchecks client.
-	External func(c *healthchecks.Client, kube client.Client) managed.TypedExternalClient[T]
+	Pool  *anthropic.Pool
+	// External builds the kind's external client from an Anthropic client.
+	External func(c *anthropic.Client) managed.TypedExternalClient[T]
 }
 
-// Connect resolves the managed resource's ProviderConfig to a Healthchecks client.
+// Connect resolves the managed resource's ClusterProviderConfig to an
+// Anthropic client.
 func (c *Connector[T]) Connect(ctx context.Context, mg T) (managed.TypedExternalClient[T], error) {
-	uc, err := NewClient(ctx, c.Kube, c.Usage, mg)
+	ac, err := NewClient(ctx, c.Kube, c.Usage, c.Pool, mg)
 	if err != nil {
 		return nil, err
 	}
-	return c.External(uc, c.Kube), nil
+	return c.External(ac), nil
 }
 
 // A Kind describes one managed resource kind to reconcile.
@@ -155,10 +133,13 @@ func Setup(mgr ctrl.Manager, o controller.Options, k Kind) error {
 	opts := []managed.ReconcilerOption{
 		managed.WithLogger(o.Logger.WithValues("controller", name)),
 		managed.WithPollInterval(o.PollInterval),
-		// A check UUID is assigned by Healthchecks or chosen by the user to
-		// adopt a check, never derived from the resource name, so the default
-		// name-as-external-name initializer is replaced with none.
+		// An Anthropic ID is assigned by Anthropic, or found by name
+		// (adoption), never derived from the resource name, so the
+		// default name-as-external-name initializer is replaced with none.
 		managed.WithInitializers(),
+		// A create whose answer was lost is safe to retry: Observe then
+		// adopts the object by its name instead of creating another.
+		managed.WithDeterministicExternalName(true),
 		managed.WithRecorder(event.NewAPIRecorder(mgr.GetEventRecorderFor(name))), //nolint:staticcheck // Crossplane still uses the old events API, see https://github.com/crossplane/crossplane/issues/7152
 	}
 	opts = append(opts, k.Options...)

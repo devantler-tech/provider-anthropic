@@ -1,0 +1,31 @@
+---
+# Lets the Kubernetes service account apps/app act as the apps-ci service
+# account in the apps workspace, with developer access. The provider writes
+# what the workload needs for its token exchange to the Secret
+# apps-anthropic-federation: FEDERATION_RULE_ID, ORGANIZATION_ID,
+# SERVICE_ACCOUNT_ID and WORKSPACE_ID. A live rule already named "apps-app" is
+# adopted. Deleting this resource archives the rule.
+apiVersion: anthropic.m.crossplane.io/v1alpha1
+kind: FederationRule
+metadata:
+  name: apps-app
+  namespace: anthropic-admin
+spec:
+  forProvider:
+    name: apps-app
+    description: The app Deployment of the apps namespace
+    issuerIdRef:
+      name: home-cluster
+    match:
+      audience: https://api.anthropic.com
+      claims:
+        sub: system:serviceaccount:apps:app
+    target:
+      serviceAccountIdRef:
+        name: apps-ci
+    workspaceIdRef:
+      name: apps
+    oauthScope: workspace:developer
+    tokenLifetimeSeconds: 3600
+  writeConnectionSecretToRef:
+    name: apps-anthropic-federation

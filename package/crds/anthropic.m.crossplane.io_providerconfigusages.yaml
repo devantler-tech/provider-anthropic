@@ -4,14 +4,14 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.20.0
-  name: providerconfigusages.healthchecks.m.crossplane.io
+  name: providerconfigusages.anthropic.m.crossplane.io
 spec:
-  group: healthchecks.m.crossplane.io
+  group: anthropic.m.crossplane.io
   names:
     categories:
     - crossplane
     - provider
-    - healthchecks
+    - anthropic
     kind: ProviderConfigUsage
     listKind: ProviderConfigUsageList
     plural: providerconfigusages
@@ -35,7 +35,7 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          A ProviderConfigUsage indicates that a resource is using a ProviderConfig or a
+          A ProviderConfigUsage indicates that a resource is using a
           ClusterProviderConfig. There is deliberately no cluster scoped usage type:
           usages always live in the namespace of the managed resource that created
           them, and record which kind of config they refer to.

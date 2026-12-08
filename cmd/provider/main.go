@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package main runs provider-healthchecks.
+// Package main runs provider-anthropic.
 package main
 
 import (
@@ -37,21 +37,21 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 
-	"github.com/devantler-tech/provider-healthchecks/apis"
-	hccontroller "github.com/devantler-tech/provider-healthchecks/internal/controller"
-	"github.com/devantler-tech/provider-healthchecks/internal/version"
+	"github.com/devantler-tech/provider-anthropic/apis"
+	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
+	anthropiccontroller "github.com/devantler-tech/provider-anthropic/internal/controller"
+	"github.com/devantler-tech/provider-anthropic/internal/version"
 )
 
 func main() {
 	var (
-		app            = kingpin.New(filepath.Base(os.Args[0]), "Healthchecks.io support for Crossplane.").DefaultEnvars()
+		app            = kingpin.New(filepath.Base(os.Args[0]), "Anthropic organization management for Crossplane.").DefaultEnvars()
 		debug          = app.Flag("debug", "Run with debug logging.").Short('d').Bool()
 		leaderElection = app.Flag("leader-election", "Use leader election for the controller manager.").Short('l').Default("false").Envar("LEADER_ELECTION").Bool()
 
 		syncInterval = app.Flag("sync", "How often the informer caches are resynced. This does not check resources for drift; --poll does.").Short('s').Default("1h").Duration()
-		// Healthchecks allows about 100 API requests per minute, and observing a
-		// check costs one or two. Every 5 minutes keeps 50 checks under 20 a minute.
-		pollInterval            = app.Flag("poll", "How often individual resources will be checked for drift from the desired state. Healthchecks allows about 100 API requests per minute; each check costs one or two per poll.").Default("5m").Duration()
+		// Observing a resource costs one to three Admin API requests.
+		pollInterval            = app.Flag("poll", "How often individual resources will be checked for drift from the desired state. Observing a resource costs one to three Anthropic Admin API requests.").Default("5m").Duration()
 		pollStateMetricInterval = app.Flag("poll-state-metric", "State metric recording interval").Default("5s").Duration()
 
 		maxReconcileRate = app.Flag("max-reconcile-rate", "The global maximum rate per second at which resources may checked for drift from the desired state.").Default("10").Int()
@@ -61,11 +61,18 @@ func main() {
 		changelogsSocketPath     = app.Flag("changelogs-socket-path", "Path for changelogs socket (if enabled)").Default("/var/run/changelogs/changelogs.sock").Envar("CHANGELOGS_SOCKET_PATH").String()
 
 		enableSecretCache = app.Flag("enable-secret-cache", "Enable caching of Secret objects. When true, Secrets are served from the informer cache instead of direct API calls. This reduces API server load but increases memory usage.").Default("true").Envar("ENABLE_SECRET_CACHE").Bool()
+
+		// Where the provider reads its own identity token, and where it sends
+		// it. Neither can come from an environment variable or a Kubernetes
+		// object a user can write: they decide which identity the provider
+		// presents and to whom.
+		identityTokenFile = app.Flag("identity-token-file", "The projected service account token, with audience https://api.anthropic.com, that the provider exchanges for Anthropic access tokens.").Default(anthropic.DefaultIdentityTokenFile).NoEnvar().String()
+		apiBaseURL        = app.Flag("api-base-url", "The Anthropic API base URL. For tests only.").Default(anthropic.DefaultBaseURL).NoEnvar().Hidden().String()
 	)
 	kingpin.MustParse(app.Parse(os.Args[1:]))
 
 	zl := zap.New(zap.UseDevMode(*debug))
-	log := logging.NewLogrLogger(zl.WithName("provider-healthchecks"))
+	log := logging.NewLogrLogger(zl.WithName("provider-anthropic"))
 	if *debug {
 		// The controller-runtime is *very* verbose even at info level, so we only
 		// provide it a real logger when we're running in debug mode.
@@ -95,7 +102,7 @@ func main() {
 
 	scheme := runtime.NewScheme()
 	kingpin.FatalIfError(clientgoscheme.AddToScheme(scheme), "Cannot add clientgo scheme")
-	kingpin.FatalIfError(apis.AddToScheme(scheme), "Cannot add Healthchecks APIs to scheme")
+	kingpin.FatalIfError(apis.AddToScheme(scheme), "Cannot add Anthropic APIs to scheme")
 	kingpin.FatalIfError(apiextensionsv1.AddToScheme(scheme), "Cannot add CustomResourceDefinition to scheme")
 
 	mgr, err := ctrl.NewManager(ratelimiter.LimitRESTConfig(cfg, *maxReconcileRate), ctrl.Options{
@@ -121,7 +128,7 @@ func main() {
 		// server. Switching to Leases only and longer leases appears to
 		// alleviate this.
 		LeaderElection:             *leaderElection,
-		LeaderElectionID:           "crossplane-leader-election-provider-healthchecks",
+		LeaderElectionID:           "crossplane-leader-election-provider-anthropic",
 		LeaderElectionResourceLock: resourcelock.LeasesResourceLock,
 		LeaseDuration:              func() *time.Duration { d := 60 * time.Second; return &d }(),
 		RenewDeadline:              func() *time.Duration { d := 50 * time.Second; return &d }(),
@@ -163,12 +170,14 @@ func main() {
 		clo := controller.ChangeLogOptions{
 			ChangeLogger: managed.NewGRPCChangeLogger(
 				changelogsv1alpha1.NewChangeLogServiceClient(conn),
-				managed.WithProviderVersion(fmt.Sprintf("provider-healthchecks:%s", version.Version))),
+				managed.WithProviderVersion(fmt.Sprintf("provider-anthropic:%s", version.Version))),
 		}
 		o.ChangeLogOptions = &clo
 	}
 
 	kingpin.FatalIfError(customresourcesgate.Setup(mgr, o), "Cannot setup CRD gate controller")
-	kingpin.FatalIfError(hccontroller.SetupGated(mgr, o), "Cannot setup Healthchecks controllers")
+	pool, err := anthropic.NewPool(anthropic.Settings{BaseURL: *apiBaseURL, IdentityTokenFile: *identityTokenFile})
+	kingpin.FatalIfError(err, "Cannot set up the Anthropic client")
+	kingpin.FatalIfError(anthropiccontroller.SetupGated(mgr, o, pool), "Cannot setup Anthropic controllers")
 	kingpin.FatalIfError(mgr.Start(ctrl.SetupSignalHandler()), "Cannot start controller manager")
 }

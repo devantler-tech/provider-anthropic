@@ -27,7 +27,12 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-const group = "healthchecks.m.crossplane.io"
+const (
+	group = "anthropic.m.crossplane.io"
+
+	// unsupported is how the API server refuses a value outside an enum.
+	unsupported = "Unsupported value"
+)
 
 // A crd validates objects of one kind as the API server does on create:
 // defaulting, pruning of unknown fields, OpenAPI schema validation and the
@@ -80,6 +85,12 @@ func loadCRDs(t *testing.T) map[string]*crd {
 
 // validate returns every reason the API server would reject obj on create.
 func (c *crd) validate(obj map[string]any) field.ErrorList {
+	return c.validateUpdate(obj, nil)
+}
+
+// validateUpdate returns every reason the API server would reject obj, as
+// an update of old when old is not nil, so that transition rules apply.
+func (c *crd) validateUpdate(obj, old map[string]any) field.ErrorList {
 	defaulting.Default(obj, c.structural)
 	var errs field.ErrorList
 	opts := structuralschema.UnknownFieldPathOptions{TrackUnknownFieldPaths: true}
@@ -87,7 +98,12 @@ func (c *crd) validate(obj map[string]any) field.ErrorList {
 		errs = append(errs, field.Invalid(field.NewPath(p), nil, "unknown field"))
 	}
 	errs = append(errs, validation.ValidateCustomResource(nil, obj, c.schema)...)
-	celErrs, _ := c.cel.Validate(context.Background(), nil, c.structural, obj, nil, celconfig.RuntimeCELCostBudget)
+	var oldObj any
+	if old != nil {
+		defaulting.Default(old, c.structural)
+		oldObj = old
+	}
+	celErrs, _ := c.cel.Validate(context.Background(), nil, c.structural, obj, oldObj, celconfig.RuntimeCELCostBudget)
 	return append(errs, celErrs...)
 }
 
@@ -157,101 +173,263 @@ func TestExamples(t *testing.T) {
 	}
 }
 
-// TestCheckValidation proves the CRD's field rules and CEL rules: a check
-// has a timeout or a schedule, a timezone only with a schedule, and every
-// field the Healthchecks API bounds is bounded the same way.
-func TestCheckValidation(t *testing.T) {
+// manifest decodes a manifest of this provider's API group and gives it
+// metadata.
+func manifest(t *testing.T, m string) map[string]any {
+	t.Helper()
+	obj := map[string]any{}
+	if err := yaml.Unmarshal([]byte(m), &obj); err != nil {
+		t.Fatal(err)
+	}
+	obj["apiVersion"] = group + "/v1alpha1"
+	if _, ok := obj["metadata"]; !ok {
+		obj["metadata"] = map[string]any{"name": "example", "namespace": "anthropic-admin"}
+	}
+	return obj
+}
+
+func wantErrors(t *testing.T, errs field.ErrorList, wantErr string) {
+	t.Helper()
+	if wantErr == "" {
+		if len(errs) > 0 {
+			t.Fatalf("validation errors = %v, want none", errs)
+		}
+		return
+	}
+	if len(errs) == 0 || !strings.Contains(errs.ToAggregate().Error(), wantErr) {
+		t.Fatalf("validation errors = %v, want one containing %q", errs, wantErr)
+	}
+}
+
+// TestValidation proves the CRDs' field rules and CEL rules on create.
+func TestValidation(t *testing.T) {
 	crds := loadCRDs(t)
+	const (
+		rule   = `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:serviceaccount:apps:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"`
+		issuer = `{kind: FederationIssuer, spec: {forProvider: {name: cluster, issuerUrl: "https://oidc.example.com"`
+	)
 	cases := map[string]struct {
 		manifest string
 		wantErr  string
 	}{
-		"Empty": {
-			manifest: `{kind: Check, spec: {forProvider: {}}}`,
+		"WorkspaceMinimal": {manifest: `{kind: Workspace, spec: {forProvider: {name: Apps Team}}}`},
+		"WorkspaceFull": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps, displayColor: "#6c5bB9", dataResidency: {allowedInferenceGeos: [us, global], defaultInferenceGeo: us, workspaceGeo: us}}}}`,
 		},
-		"ObservedWithoutSpec": {
-			manifest: `{kind: Check, spec: {managementPolicies: [Observe], forProvider: {}}}`,
+		"WorkspaceUnrestricted": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps, dataResidency: {allowedInferenceGeos: [unrestricted], defaultInferenceGeo: global}}}}`,
 		},
-		"SimpleCheck": {
-			manifest: `{kind: Check, spec: {forProvider: {name: Backups, slug: prod-backups_1, tags: [prod, db], timeout: 300, grace: 60, methods: POST, channels: [My Phone], successKeywords: [ok, all done]}}}`,
+		"WorkspaceUnrestrictedAndUS": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps, dataResidency: {allowedInferenceGeos: [unrestricted, us]}}}}`,
+			wantErr:  "unrestricted cannot be combined with specific geos",
 		},
-		"CronCheck": {
-			manifest: `{kind: Check, spec: {forProvider: {schedule: "0 3 * * *", timezone: Europe/Copenhagen, grace: 31536000}}}`,
+		"WorkspaceDefaultGeoNotAllowed": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps, dataResidency: {allowedInferenceGeos: [us], defaultInferenceGeo: global}}}}`,
+			wantErr:  "defaultInferenceGeo must",
 		},
-		"EmptyLists": {
-			manifest: `{kind: Check, spec: {forProvider: {tags: [], channels: [], startKeywords: []}}}`,
+		"WorkspaceUnknownGeo": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps, dataResidency: {workspaceGeo: eu}}}}`,
+			wantErr:  unsupported,
 		},
-		"TimeoutAndSchedule": {
-			manifest: `{kind: Check, spec: {forProvider: {timeout: 300, schedule: "0 3 * * *"}}}`,
-			wantErr:  "spec.forProvider.timeout and spec.forProvider.schedule are mutually exclusive",
+		"WorkspaceBadColor": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps, displayColor: purple}}}`,
+			wantErr:  "spec.forProvider.displayColor in body should match",
 		},
-		"TimezoneWithoutSchedule": {
-			manifest: `{kind: Check, spec: {forProvider: {timeout: 300, timezone: UTC}}}`,
-			wantErr:  "spec.forProvider.timezone is only allowed with spec.forProvider.schedule",
+		"WorkspaceNoName": {
+			manifest: `{kind: Workspace, spec: {forProvider: {}}}`,
+			wantErr:  "spec.forProvider.name: Required value",
 		},
-		"TimeoutTooShort": {
-			manifest: `{kind: Check, spec: {forProvider: {timeout: 59}}}`,
-			wantErr:  "spec.forProvider.timeout: Invalid value: 59: spec.forProvider.timeout in body should be greater than or equal to 60",
-		},
-		"GraceTooLong": {
-			manifest: `{kind: Check, spec: {forProvider: {grace: 31536001}}}`,
-			wantErr:  "spec.forProvider.grace in body should be less than or equal to",
-		},
-		"UppercaseSlug": {
-			manifest: `{kind: Check, spec: {forProvider: {slug: Prod}}}`,
-			wantErr:  "spec.forProvider.slug in body should match",
-		},
-		"LongName": {
-			manifest: `{kind: Check, spec: {forProvider: {name: "` + strings.Repeat("n", 101) + `"}}}`,
+		"WorkspaceLongName": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: "` + strings.Repeat("n", 256) + `"}}}`,
 			wantErr:  "spec.forProvider.name: Too long",
 		},
-		"UnknownMethods": {
-			manifest: `{kind: Check, spec: {forProvider: {methods: GET}}}`,
-			wantErr:  "Unsupported value",
+		"WorkspaceDefaultsToClusterProviderConfig": {
+			manifest: `{kind: Workspace, spec: {forProvider: {name: apps}, providerConfigRef: {kind: ClusterProviderConfig, name: default}}}`,
 		},
-		"TagWithSpace": {
-			manifest: `{kind: Check, spec: {forProvider: {tags: ["prod db"]}}}`,
-			wantErr:  "spec.forProvider.tags[0] in body should match",
+
+		"ServiceAccount": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci-bot, description: CI, organizationRole: developer, workspaceIdRefs: [{name: apps}], workspaceRole: workspace_user}}}`,
 		},
-		"ChannelWithComma": {
-			manifest: `{kind: Check, spec: {forProvider: {channels: ["a,b"]}}}`,
-			wantErr:  "spec.forProvider.channels[0] in body should match",
+		"ServiceAccountUppercaseName": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: CI}}}`,
+			wantErr:  "spec.forProvider.name in body should match '^[a-z0-9-]+$'",
 		},
-		"KeywordWithComma": {
-			manifest: `{kind: Check, spec: {forProvider: {failureKeywords: ["fail,error"]}}}`,
-			wantErr:  "spec.forProvider.failureKeywords[0] in body should match",
+		"ServiceAccountUnknownRole": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, organizationRole: owner}}}`,
+			wantErr:  unsupported,
 		},
-		"KeywordWithOuterSpace": {
-			manifest: `{kind: Check, spec: {forProvider: {startKeywords: [" start"]}}}`,
-			wantErr:  "spec.forProvider.startKeywords[0] in body should match",
+		"ServiceAccountWorkspaceIDNotAnID": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceIds: [apps]}}}`,
+			wantErr:  "spec.forProvider.workspaceIds[0] in body should match '^wrkspc_'",
 		},
-		"EmptySchedule": {
-			manifest: `{kind: Check, spec: {forProvider: {schedule: ""}}}`,
-			wantErr:  "spec.forProvider.schedule in body should be at least 1 chars long",
+		"ServiceAccountUnknownWorkspaceRole": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceRole: workspace_owner}}}`,
+			wantErr:  unsupported,
+		},
+
+		"IssuerDiscovery":   {manifest: issuer + `, jwks: {type: discovery, discoveryBase: "https://keys.example.com"}, checkJti: true, maxJwtLifetimeSeconds: 3600}}}`},
+		"IssuerExplicitURL": {manifest: issuer + `, jwks: {type: explicit_url, url: "https://keys.example.com/jwks.json"}}}}`},
+		"IssuerInline":      {manifest: issuer + `, jwks: {type: inline, keys: [{kty: RSA, kid: k1, n: abc, e: AQAB}]}}}}`},
+		"IssuerNoURL": {
+			manifest: `{kind: FederationIssuer, spec: {forProvider: {name: cluster}}}`,
+			wantErr:  "spec.forProvider.issuerUrl: Required value",
+		},
+		"IssuerDiscoveryWithURL": {
+			manifest: issuer + `, jwks: {type: discovery, url: "https://keys.example.com"}}}}`,
+			wantErr:  "a discovery JWKS takes only discoveryBase and caCertPem",
+		},
+		"IssuerExplicitURLWithoutURL": {
+			manifest: issuer + `, jwks: {type: explicit_url}}}}`,
+			wantErr:  "an explicit_url JWKS needs url",
+		},
+		"IssuerInlineWithoutKeys": {
+			manifest: issuer + `, jwks: {type: inline}}}}`,
+			wantErr:  "an inline JWKS needs keys",
+		},
+		"IssuerUnknownJWKSType": {
+			manifest: issuer + `, jwks: {type: static}}}}`,
+			wantErr:  unsupported,
+		},
+		"IssuerLifetimeTooLong": {
+			manifest: issuer + `, maxJwtLifetimeSeconds: 176401}}}`,
+			wantErr:  "spec.forProvider.maxJwtLifetimeSeconds in body should be less than or equal to 176400",
+		},
+
+		"Rule":      {manifest: rule + `, description: CI, tokenLifetimeSeconds: 3600}}}`},
+		"RuleByIDs": {manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerId: fdis_1, match: {claims: {repository: org/repo}}, target: {serviceAccountId: svac_1}, workspaceId: wrkspc_1, oauthScope: "workspace:inference"}}}`},
+		"RuleAllWorkspaces": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {condition: "claims.env == 'prod'"}, target: {serviceAccountIdRef: {name: ci}}, appliesToAllWorkspaces: true, oauthScope: "workspace:developer"}}}`,
+		},
+		"RuleAdminScope": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "org:admin"}}}`,
+			wantErr:  "Unsupported value: \"org:admin\"",
+		},
+		"RuleWithoutIssuer": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "set spec.forProvider.issuerId, issuerIdRef or issuerIdSelector",
+		},
+		"RuleWithoutTarget": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "set serviceAccountId, serviceAccountIdRef or serviceAccountIdSelector",
+		},
+		"RuleWithoutWorkspace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "set exactly one of spec.forProvider.workspaceId",
+		},
+		"RuleWorkspaceAndAll": {
+			manifest: rule + `, appliesToAllWorkspaces: true}}}`,
+			wantErr:  "set exactly one of spec.forProvider.workspaceId",
+		},
+		"RuleAllWorkspacesFalse": {
+			manifest: rule + `, appliesToAllWorkspaces: false}}}`,
+		},
+		"RuleEmptyMatch": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {audience: "https://api.anthropic.com"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "set at least one of subjectPrefix, claims and condition",
+		},
+		"RuleLoneWildcard": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "*"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "subjectPrefix cannot be a lone *",
+		},
+		"RuleIssuerIDNotAnID": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerId: cluster, match: {subjectPrefix: "system:"}, target: {serviceAccountId: svac_1}, workspaceId: wrkspc_1, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.issuerId in body should match '^fdis_'",
+		},
+		"RuleTokenLifetimeTooShort": {
+			manifest: rule + `, tokenLifetimeSeconds: 59}}}`,
+			wantErr:  "spec.forProvider.tokenLifetimeSeconds in body should be greater than or equal to 60",
+		},
+
+		"ClusterProviderConfig": {
+			manifest: `{kind: ClusterProviderConfig, metadata: {name: default}, spec: {allowedNamespaces: [anthropic-admin], credentials: {source: Secret, secretRef: {namespace: crossplane-system, name: anthropic, key: federation}}}}`,
+		},
+		"ClusterProviderConfigNoNamespaces": {
+			manifest: `{kind: ClusterProviderConfig, metadata: {name: default}, spec: {allowedNamespaces: [], credentials: {source: Secret, secretRef: {namespace: crossplane-system, name: anthropic}}}}`,
+			wantErr:  "spec.allowedNamespaces: Invalid value: 0: spec.allowedNamespaces in body should have at least 1 items",
+		},
+		"ClusterProviderConfigWithoutNamespaces": {
+			manifest: `{kind: ClusterProviderConfig, metadata: {name: default}, spec: {credentials: {source: Secret, secretRef: {namespace: crossplane-system, name: anthropic}}}}`,
+			wantErr:  "spec.allowedNamespaces: Required value",
+		},
+		"ClusterProviderConfigWildcardNamespace": {
+			manifest: `{kind: ClusterProviderConfig, metadata: {name: default}, spec: {allowedNamespaces: ["*"], credentials: {source: Secret, secretRef: {namespace: crossplane-system, name: anthropic}}}}`,
+			wantErr:  "spec.allowedNamespaces[0] in body should match",
+		},
+		"ClusterProviderConfigOtherSource": {
+			manifest: `{kind: ClusterProviderConfig, metadata: {name: default}, spec: {allowedNamespaces: [a], credentials: {source: InjectedIdentity, secretRef: {namespace: crossplane-system, name: anthropic}}}}`,
+			wantErr:  unsupported,
+		},
+		"ClusterProviderConfigTokenPath": {
+			manifest: `{kind: ClusterProviderConfig, metadata: {name: default}, spec: {allowedNamespaces: [a], identityTokenFile: /etc/passwd, credentials: {source: Secret, secretRef: {namespace: crossplane-system, name: anthropic}}}}`,
+			wantErr:  "spec.identityTokenFile: Invalid value: null: unknown field",
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			obj := map[string]any{}
-			if err := yaml.Unmarshal([]byte(tc.manifest), &obj); err != nil {
-				t.Fatal(err)
-			}
-			obj["apiVersion"] = group + "/v1alpha1"
-			obj["metadata"] = map[string]any{"name": "example", "namespace": "default"}
+			obj := manifest(t, tc.manifest)
 			c, ok := crds[key(obj)]
 			if !ok {
 				t.Fatalf("no CRD for %s", key(obj))
 			}
-			errs := c.validate(obj)
-			if tc.wantErr == "" {
-				if len(errs) > 0 {
-					t.Fatalf("validation errors = %v, want none", errs)
-				}
-				return
+			wantErrors(t, c.validate(obj), tc.wantErr)
+		})
+	}
+}
+
+// TestTransitionRules proves the rules that guard fields Anthropic cannot
+// change.
+func TestTransitionRules(t *testing.T) {
+	crds := loadCRDs(t)
+	const rule = `{kind: FederationRule, spec: {forProvider: {name: ci, match: {subjectPrefix: "system:"}, target: {serviceAccountId: svac_1}, workspaceId: wrkspc_1, oauthScope: "workspace:developer"`
+	cases := map[string]struct {
+		old, new string
+		wantErr  string
+	}{
+		"WorkspaceRename": {
+			old: `{kind: Workspace, spec: {forProvider: {name: apps}}}`,
+			new: `{kind: Workspace, spec: {forProvider: {name: applications}}}`,
+		},
+		"WorkspaceGeoChanged": {
+			old:     `{kind: Workspace, spec: {forProvider: {name: apps, dataResidency: {workspaceGeo: us}}}}`,
+			new:     `{kind: Workspace, spec: {forProvider: {name: apps, dataResidency: {workspaceGeo: other}}}}`,
+			wantErr: "Unsupported value",
+		},
+		"ServiceAccountRename": {
+			old:     `{kind: ServiceAccount, spec: {forProvider: {name: ci}}}`,
+			new:     `{kind: ServiceAccount, spec: {forProvider: {name: cd}}}`,
+			wantErr: "spec.forProvider.name is immutable",
+		},
+		"ServiceAccountDescription": {
+			old: `{kind: ServiceAccount, spec: {forProvider: {name: ci}}}`,
+			new: `{kind: ServiceAccount, spec: {forProvider: {name: ci, description: CI}}}`,
+		},
+		"RuleIssuerChanged": {
+			old:     rule + `, issuerId: fdis_1}}}`,
+			new:     rule + `, issuerId: fdis_2}}}`,
+			wantErr: "spec.forProvider.issuerId is immutable once set",
+		},
+		"RuleIssuerRemoved": {
+			old:     rule + `, issuerId: fdis_1}}}`,
+			new:     rule + `, issuerIdRef: {name: cluster}}}}`,
+			wantErr: "spec.forProvider.issuerId is immutable once set",
+		},
+		"RuleIssuerResolved": {
+			old: rule + `, issuerIdRef: {name: cluster}}}}`,
+			new: rule + `, issuerIdRef: {name: cluster}, issuerId: fdis_1}}}`,
+		},
+		"RuleWorkspaceChanged": {
+			old: rule + `, issuerId: fdis_1}}}`,
+			new: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerId: fdis_1, match: {subjectPrefix: "system:"}, target: {serviceAccountId: svac_1}, workspaceId: wrkspc_2, oauthScope: "workspace:developer"}}}`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			old, obj := manifest(t, tc.old), manifest(t, tc.new)
+			c, ok := crds[key(obj)]
+			if !ok {
+				t.Fatalf("no CRD for %s", key(obj))
 			}
-			if !strings.Contains(errs.ToAggregate().Error(), tc.wantErr) {
-				t.Fatalf("validation errors = %v, want one containing %q", errs, tc.wantErr)
-			}
+			wantErrors(t, c.validateUpdate(obj, old), tc.wantErr)
 		})
 	}
 }

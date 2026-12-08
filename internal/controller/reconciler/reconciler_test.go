@@ -6,30 +6,34 @@ package reconciler
 
 import (
 	"context"
-	"fmt"
-	"net/http"
-	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/devantler-tech/provider-healthchecks/apis/v1alpha1"
-	"github.com/devantler-tech/provider-healthchecks/internal/clients/healthchecks"
-	"github.com/devantler-tech/provider-healthchecks/internal/clients/healthchecks/healthcheckstest"
+	"github.com/devantler-tech/provider-anthropic/apis/v1alpha1"
+	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
+	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic/anthropictest"
 )
 
 const (
-	mrNamespace = "monitoring"
-	pcName      = "default"
+	mrNamespace = "anthropic-admin"
+	cpcName     = "default"
 )
+
+type managedExternal = managed.TypedExternalClient[*v1alpha1.Workspace]
 
 type tracker struct{ tracked int }
 
@@ -38,42 +42,34 @@ func (t *tracker) Track(context.Context, resource.ModernManaged) error {
 	return nil
 }
 
-func credentialsSecret(ns, name, url string) *corev1.Secret {
-	data := fmt.Sprintf(`{"apiKey":%q,"baseURL":%q}`, healthcheckstest.APIKey, url)
+func federationSecret(key string, data string) *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
-		Data:       map[string][]byte{"credentials": []byte(data)},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "crossplane-system", Name: "anthropic"},
+		Data:       map[string][]byte{key: []byte(data)},
 	}
 }
 
-// toFake sends every request to the fake, whatever host it names, so that
-// credentials for the hosted service are tested offline.
-type toFake struct{ target *url.URL }
-
-func (t toFake) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.URL.Scheme, r.URL.Host = t.target.Scheme, t.target.Host
-	return http.DefaultTransport.RoundTrip(r)
-}
-
-func secretSource(ns, name string) v1alpha1.ProviderCredentials {
-	return v1alpha1.ProviderCredentials{
-		Source: xpv2.CredentialsSourceSecret,
-		CommonCredentialSelectors: xpv2.CommonCredentialSelectors{SecretRef: &xpv2.SecretKeySelector{
-			SecretReference: xpv2.SecretReference{Namespace: ns, Name: name},
-			Key:             "credentials",
-		}},
+func cpc(allowed ...string) *v1alpha1.ClusterProviderConfig {
+	return &v1alpha1.ClusterProviderConfig{
+		ObjectMeta: metav1.ObjectMeta{Name: cpcName},
+		Spec: v1alpha1.ClusterProviderConfigSpec{
+			AllowedNamespaces: allowed,
+			Credentials: v1alpha1.ProviderCredentials{
+				Source:    xpv2.CredentialsSourceSecret,
+				SecretRef: v1alpha1.CredentialsSecretRef{Namespace: "crossplane-system", Name: "anthropic", Key: ptr.To("federation")},
+			},
+		},
 	}
 }
 
-func check(kind string) *v1alpha1.Check {
-	cr := &v1alpha1.Check{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: "example"}}
-	cr.SetProviderConfigReference(&xpv2.ProviderConfigReference{Kind: kind, Name: pcName})
+func workspace(ns, kind string) *v1alpha1.Workspace {
+	cr := &v1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "example"}}
+	cr.SetProviderConfigReference(&xpv2.ProviderConfigReference{Kind: kind, Name: cpcName})
 	return cr
 }
 
-func TestNewClient(t *testing.T) {
-	s := healthcheckstest.New(t)
+func newScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -81,95 +77,181 @@ func TestNewClient(t *testing.T) {
 	if err := v1alpha1.SchemeBuilder.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	return scheme
+}
 
-	cases := map[string]struct {
-		objs    []client.Object
-		mg      *v1alpha1.Check
-		wantErr string
-	}{
-		// The hosted service; toFake sends its requests to the fake.
-		"ProviderConfig": {
-			objs: []client.Object{
-				credentialsSecret(mrNamespace, "healthchecks", ""),
-				&v1alpha1.ProviderConfig{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: pcName}, Spec: v1alpha1.ProviderConfigSpec{Credentials: secretSource("", "healthchecks")}},
-			},
-			mg: check(v1alpha1.ProviderConfigKind),
-		},
-		"ProviderConfigCannotSetBaseURL": {
-			objs: []client.Object{
-				credentialsSecret(mrNamespace, "healthchecks", s.URL),
-				&v1alpha1.ProviderConfig{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: pcName}, Spec: v1alpha1.ProviderConfigSpec{Credentials: secretSource("", "healthchecks")}},
-			},
-			mg:      check(v1alpha1.ProviderConfigKind),
-			wantErr: "may only use the hosted Healthchecks",
-		},
-		"ProviderConfigCannotReadAnotherNamespace": {
-			objs: []client.Object{
-				credentialsSecret("crossplane-system", "healthchecks", s.URL),
-				&v1alpha1.ProviderConfig{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: pcName}, Spec: v1alpha1.ProviderConfigSpec{Credentials: secretSource("crossplane-system", "healthchecks")}},
-			},
-			mg:      check(v1alpha1.ProviderConfigKind),
-			wantErr: "cannot get credentials",
-		},
-		"ProviderConfigCannotReadEnvironment": {
-			objs: []client.Object{
-				&v1alpha1.ProviderConfig{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: pcName}, Spec: v1alpha1.ProviderConfigSpec{Credentials: v1alpha1.ProviderCredentials{
-					Source:                    xpv2.CredentialsSourceEnvironment,
-					CommonCredentialSelectors: xpv2.CommonCredentialSelectors{Env: &xpv2.EnvSelector{Name: "HOME"}},
-				}}},
-			},
-			mg:      check(v1alpha1.ProviderConfigKind),
-			wantErr: "must read its credentials from a Secret",
-		},
-		"ClusterProviderConfig": {
-			objs: []client.Object{
-				credentialsSecret("crossplane-system", "healthchecks", s.URL),
-				&v1alpha1.ClusterProviderConfig{ObjectMeta: metav1.ObjectMeta{Name: pcName}, Spec: v1alpha1.ProviderConfigSpec{Credentials: secretSource("crossplane-system", "healthchecks")}},
-			},
-			mg: check(v1alpha1.ClusterProviderConfigKind),
-		},
-		"MissingProviderConfig": {
-			mg:      check(v1alpha1.ProviderConfigKind),
-			wantErr: "cannot get ProviderConfig",
-		},
-		"UnknownKind": {
-			mg:      check("SomethingElse"),
-			wantErr: "unsupported provider config kind",
-		},
-		"MalformedCredentials": {
-			objs: []client.Object{
-				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: "healthchecks"}, Data: map[string][]byte{"credentials": []byte(`{"baseURL":"https://healthchecks.example.com"}`)}},
-				&v1alpha1.ProviderConfig{ObjectMeta: metav1.ObjectMeta{Namespace: mrNamespace, Name: pcName}, Spec: v1alpha1.ProviderConfigSpec{Credentials: secretSource("", "healthchecks")}},
-			},
-			mg:      check(v1alpha1.ProviderConfigKind),
-			wantErr: "cannot parse credentials",
-		},
+func newPool(t *testing.T, srv *anthropictest.Server) *anthropic.Pool {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("identity-token"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	target, err := url.Parse(s.URL)
+	pool, err := anthropic.NewPool(anthropic.Settings{BaseURL: srv.URL, IdentityTokenFile: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	viaFake := healthchecks.WithHTTPClient(&http.Client{Transport: toFake{target}})
+	return pool
+}
+
+const validSettings = `{"organizationId":"` + anthropictest.OrganizationID + `","federationRuleId":"` + anthropictest.FederationRuleID + `"}`
+
+func TestNewClient(t *testing.T) {
+	cases := map[string]struct {
+		objs      []client.Object
+		mg        *v1alpha1.Workspace
+		wantErr   string
+		wantTrack int
+	}{
+		"Allowed": {
+			objs:      []client.Object{federationSecret("federation", validSettings), cpc("other", mrNamespace)},
+			mg:        workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind),
+			wantTrack: 1,
+		},
+		"NamespaceNotAllowed": {
+			objs:    []client.Object{federationSecret("federation", validSettings), cpc("other")},
+			mg:      workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind),
+			wantErr: `namespace "anthropic-admin" is not in spec.allowedNamespaces of ClusterProviderConfig "default"`,
+		},
+		"NoNamespaceAllowed": {
+			objs:    []client.Object{federationSecret("federation", validSettings), cpc()},
+			mg:      workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind),
+			wantErr: "is not in spec.allowedNamespaces",
+		},
+		"NamespacedProviderConfigRefused": {
+			objs:    []client.Object{federationSecret("federation", validSettings), cpc(mrNamespace)},
+			mg:      workspace(mrNamespace, "ProviderConfig"),
+			wantErr: "providerConfigRef.kind must be ClusterProviderConfig",
+		},
+		"MissingClusterProviderConfig": {
+			mg:      workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind),
+			wantErr: "cannot get ClusterProviderConfig",
+		},
+		"MissingSecret": {
+			objs:      []client.Object{cpc(mrNamespace)},
+			mg:        workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind),
+			wantErr:   "cannot get the federation settings Secret",
+			wantTrack: 1,
+		},
+		"SecretCannotSetTokenPath": {
+			objs:      []client.Object{federationSecret("federation", `{"organizationId":"o","federationRuleId":"fdrl_1","identityTokenFile":"/etc/passwd"}`), cpc(mrNamespace)},
+			mg:        workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind),
+			wantErr:   "cannot parse the federation settings",
+			wantTrack: 1,
+		},
+	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tc.objs...).Build()
-			tr := &tracker{}
-			c, err := NewClient(context.Background(), kube, tr, tc.mg, viaFake)
-			if tr.tracked != 1 {
-				t.Errorf("usage tracked %d times, want 1", tr.tracked)
+			srv := anthropictest.New(t)
+			kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(tc.objs...).Build()
+			usage := &tracker{}
+			c, err := NewClient(context.Background(), kube, usage, newPool(t, srv), tc.mg)
+			if usage.tracked != tc.wantTrack {
+				t.Errorf("usage tracked %d times, want %d", usage.tracked, tc.wantTrack)
 			}
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("NewClient error = %v, want one containing %q", err, tc.wantErr)
+					t.Fatalf("NewClient() error = %v, want one containing %q", err, tc.wantErr)
+				}
+				// A refused managed resource never reaches Anthropic, not
+				// even for a token.
+				if n := len(srv.ExchangesSoFar()) + len(srv.RequestsTo("GET", "/")) + len(srv.RequestsTo("POST", "/")); n != 0 {
+					t.Fatalf("a refused managed resource sent %d requests to Anthropic", n)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("NewClient: %v", err)
+				t.Fatalf("NewClient() error = %v", err)
 			}
-			// The client authenticates with the key it was given.
-			if _, err := c.ListChannels(context.Background()); err != nil {
-				t.Errorf("ListChannels with the resolved client: %v", err)
+			if id, err := c.OrganizationID(context.Background()); err != nil || id != anthropictest.OrganizationID {
+				t.Fatalf("client of the allowed namespace: OrganizationID() = %q, %v", id, err)
+			}
+		})
+	}
+}
+
+// TestConnectRefusesBeforeAnyCall drives the connector the managed reconciler
+// uses, so the refusal is proven where it matters.
+func TestConnectRefusesBeforeAnyCall(t *testing.T) {
+	srv := anthropictest.New(t)
+	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc("trusted")).Build()
+	usage := &tracker{}
+	called := false
+	conn := &Connector[*v1alpha1.Workspace]{Kube: kube, Usage: usage, Pool: newPool(t, srv), External: func(*anthropic.Client) managedExternal {
+		called = true
+		return nil
+	}}
+	if _, err := conn.Connect(context.Background(), workspace("untrusted", v1alpha1.ClusterProviderConfigKind)); err == nil {
+		t.Fatal("Connect() accepted a managed resource from a namespace that is not allowed")
+	}
+	if called || usage.tracked != 0 || len(srv.ExchangesSoFar()) != 0 {
+		t.Fatalf("a refused Connect built a client (%v), tracked usage (%d) or exchanged a token (%d)", called, usage.tracked, len(srv.ExchangesSoFar()))
+	}
+}
+
+func TestFind(t *testing.T) {
+	srv := anthropictest.New(t)
+	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc(mrNamespace)).Build()
+	c, err := NewClient(context.Background(), kube, &tracker{}, newPool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := Lookup[anthropic.Workspace]{
+		Kind: "workspace", Prefix: anthropic.WorkspaceIDPrefix, Get: c.GetWorkspace, List: c.ListWorkspaces,
+		ID: func(w *anthropic.Workspace) string { return w.ID }, Name: func(w *anthropic.Workspace) string { return w.Name },
+		Archived: (*anthropic.Workspace).Archived,
+	}
+	apps := srv.AddWorkspace("apps")
+	srv.AddWorkspace("twin")
+	srv.AddWorkspace("twin")
+	archived := srv.AddWorkspace("gone")
+	srv.Lock()
+	archived.ArchivedAt = ptr.To(archived.CreatedAt)
+	srv.Unlock()
+
+	cases := map[string]struct {
+		externalName string
+		name         string
+		wantID       string
+		wantAdopted  bool
+		wantErr      string
+	}{
+		"ByID":             {externalName: apps.ID, name: "whatever", wantID: apps.ID},
+		"UnknownID":        {externalName: "wrkspc_missing", name: "apps"},
+		"ArchivedID":       {externalName: archived.ID, name: "gone"},
+		"AdoptByName":      {name: "apps", wantID: apps.ID, wantAdopted: true},
+		"AdoptOverNonID":   {externalName: "example", name: "apps", wantID: apps.ID, wantAdopted: true},
+		"NoneByName":       {name: "nothing"},
+		"ArchivedNotFound": {name: "gone"},
+		"Ambiguous":        {name: "twin", wantErr: `2 live workspaces are named "twin"`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			mg := workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind)
+			if tc.externalName != "" {
+				meta.SetExternalName(mg, tc.externalName)
+			}
+			got, adopted, err := Find(context.Background(), mg, tc.name, lookup)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Find() error = %v, want one containing %q", err, tc.wantErr)
+				}
+				if meta.GetExternalName(mg) != tc.externalName {
+					t.Fatal("an ambiguous Find() set the external name")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotID := ""
+			if got != nil {
+				gotID = got.ID
+			}
+			if gotID != tc.wantID || adopted != tc.wantAdopted {
+				t.Fatalf("Find() = %q, adopted %v; want %q, adopted %v", gotID, adopted, tc.wantID, tc.wantAdopted)
+			}
+			if tc.wantAdopted && meta.GetExternalName(mg) != tc.wantID {
+				t.Fatalf("adoption set the external name to %q, want %q", meta.GetExternalName(mg), tc.wantID)
 			}
 		})
 	}

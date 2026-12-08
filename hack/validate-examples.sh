@@ -4,7 +4,7 @@
 # The examples are the provider's front door: an adopter copy-pastes them into a
 # real cluster. kubectl has validated fields strictly since Kubernetes 1.25, so a
 # manifest that does not match the generated schema is a hard error for them. This
-# gate catches that offline — it needs a throwaway API server, but no Healthchecks
+# gate catches that offline — it needs a throwaway API server, but no Anthropic
 # instance and no credentials, so it can run on an ordinary pull request.
 #
 # Usage: hack/validate-examples.sh
@@ -46,14 +46,17 @@ fail() {
 command -v kubectl >/dev/null 2>&1 || fail "kubectl is required but not installed"
 kubectl cluster-info >/dev/null 2>&1 || fail "no reachable cluster; point KUBECONFIG at a disposable one"
 
-# The credentials Secret of the ClusterProviderConfig example lives in
-# crossplane-system, which exists on any cluster that has Crossplane installed.
-# A throwaway API server has no Crossplane, so create the namespace to match
-# what an adopter actually has.
+# The federation settings Secret of the ClusterProviderConfig example lives in
+# crossplane-system, which exists on any cluster that has Crossplane installed,
+# and the managed resource examples live in anthropic-admin, the namespace the
+# example ClusterProviderConfig allows. A throwaway API server has neither, so
+# create them to match what an adopter actually has.
 # This only satisfies a namespace precondition — a schema-invalid manifest is
 # still rejected.
 log "==> Preparing namespaces"
-kubectl create namespace crossplane-system --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+for namespace in crossplane-system anthropic-admin; do
+	kubectl create namespace "${namespace}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+done
 
 log "==> Installing generated CRDs from package/crds"
 kubectl apply --server-side -f "${CRD_DIR}" >/dev/null

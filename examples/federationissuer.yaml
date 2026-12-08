@@ -1,0 +1,19 @@
+---
+# Trusts the service account tokens of a Kubernetes cluster whose OIDC
+# discovery document Anthropic can fetch from its issuer URL. Replace the
+# URL with your cluster's service account issuer. A live issuer already
+# named "home-cluster" is adopted. Deleting this resource archives the
+# issuer once no live federation rule uses it.
+apiVersion: anthropic.m.crossplane.io/v1alpha1
+kind: FederationIssuer
+metadata:
+  name: home-cluster
+  namespace: anthropic-admin
+spec:
+  forProvider:
+    name: home-cluster
+    issuerUrl: https://oidc.example.com
+    jwks:
+      type: discovery
+    checkJti: true
+    maxJwtLifetimeSeconds: 3600

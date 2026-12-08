@@ -4,19 +4,19 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.20.0
-  name: providerconfigs.healthchecks.m.crossplane.io
+  name: clusterproviderconfigs.anthropic.m.crossplane.io
 spec:
-  group: healthchecks.m.crossplane.io
+  group: anthropic.m.crossplane.io
   names:
     categories:
     - crossplane
     - provider
-    - healthchecks
-    kind: ProviderConfig
-    listKind: ProviderConfigList
-    plural: providerconfigs
-    singular: providerconfig
-  scope: Namespaced
+    - anthropic
+    kind: ClusterProviderConfig
+    listKind: ClusterProviderConfigList
+    plural: clusterproviderconfigs
+    singular: clusterproviderconfig
+  scope: Cluster
   versions:
   - additionalPrinterColumns:
     - jsonPath: .metadata.creationTimestamp
@@ -30,9 +30,12 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          A ProviderConfig configures how the Healthchecks provider connects to a
-          Healthchecks project. Managed resources in the same namespace can reference
-          it. Its credentials come from a Secret in the same namespace.
+          A ClusterProviderConfig configures how the Anthropic provider reaches one
+          Anthropic organization through Workload Identity Federation. It is the only
+          provider config kind: there is no namespaced ProviderConfig, because the
+          identity the provider federates with is its own pod's, and a namespace
+          owner must not be able to borrow it. Managed resources may use it only from
+          the namespaces in spec.allowedNamespaces.
         properties:
           apiVersion:
             description: |-
@@ -52,73 +55,70 @@ spec:
           metadata:
             type: object
           spec:
-            description: A ProviderConfigSpec defines the desired state of a ProviderConfig.
+            description: A ClusterProviderConfigSpec defines the desired state of
+              a ClusterProviderConfig.
             properties:
+              allowedNamespaces:
+                description: |-
+                  AllowedNamespaces lists the namespaces whose managed resources may use
+                  this ClusterProviderConfig. The provider refuses a managed resource in
+                  any other namespace before it calls Anthropic. Whoever can create these
+                  managed resources acts as an Anthropic organization admin, so list only
+                  namespaces whose writers you trust with that.
+                items:
+                  maxLength: 63
+                  minLength: 1
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                  type: string
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
               credentials:
-                description: Credentials required to authenticate to this provider.
+                description: Credentials locate the Workload Identity Federation settings.
                 properties:
-                  env:
-                    description: |-
-                      Env is a reference to an environment variable that contains credentials
-                      that must be used to connect to the provider.
-                    properties:
-                      name:
-                        description: Name is the name of an environment variable.
-                        type: string
-                    required:
-                    - name
-                    type: object
-                  fs:
-                    description: |-
-                      Fs is a reference to a filesystem location that contains credentials that
-                      must be used to connect to the provider.
-                    properties:
-                      path:
-                        description: Path is a filesystem path.
-                        type: string
-                    required:
-                    - path
-                    type: object
                   secretRef:
-                    description: |-
-                      A SecretRef is a reference to a secret key that contains the credentials
-                      that must be used to connect to the provider.
+                    description: SecretRef names the Secret that holds the federation
+                      settings.
                     properties:
                       key:
-                        description: The key to select.
+                        description: |-
+                          Key of the Secret that holds the settings as one JSON object. Leave it
+                          out to read each setting from its own key of the Secret instead.
+                        minLength: 1
                         type: string
                       name:
-                        description: Name of the secret.
+                        description: Name of the Secret.
+                        minLength: 1
                         type: string
                       namespace:
-                        description: Namespace of the secret.
+                        description: Namespace of the Secret.
+                        minLength: 1
                         type: string
                     required:
-                    - key
                     - name
                     - namespace
                     type: object
                   source:
                     description: |-
-                      Source of the provider credentials. The credentials are a JSON object
-                      with the key "apiKey" (a read-write API key of one Healthchecks project)
-                      and the optional key "baseURL" (default https://healthchecks.io).
-                      A namespaced ProviderConfig supports only Secret, reads the Secret from
-                      its own namespace whatever secretRef.namespace says, and may not set
-                      baseURL: a self-hosted Healthchecks needs a ClusterProviderConfig.
+                      Source of the federation settings. Only Secret is supported. The Secret
+                      holds organizationId, federationRuleId and the optional
+                      serviceAccountId and workspaceId, either as one JSON object under
+                      secretRef.key or each under its own key. The identity token path and
+                      the API base URL are not settings: they are fixed by the provider's
+                      command-line flags.
                     enum:
                     - Secret
-                    - Environment
-                    - Filesystem
                     type: string
                 required:
+                - secretRef
                 - source
                 type: object
             required:
+            - allowedNamespaces
             - credentials
             type: object
           status:
-            description: A ProviderConfigStatus defines the status of a Provider.
+            description: A ProviderConfigStatus defines the status of a ClusterProviderConfig.
             properties:
               conditions:
                 description: Conditions of the resource.

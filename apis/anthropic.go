@@ -2,19 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package apis contains Kubernetes API for the Healthchecks provider.
+// Package apis contains Kubernetes API for the Anthropic provider.
 package apis
 
 import (
 	"k8s.io/apimachinery/pkg/runtime"
 
-	healthchecksv1alpha1 "github.com/devantler-tech/provider-healthchecks/apis/v1alpha1"
+	anthropicv1alpha1 "github.com/devantler-tech/provider-anthropic/apis/v1alpha1"
 )
 
 func init() {
 	// Register the types with the Scheme so the components can map objects to GroupVersionKinds and back
 	AddToSchemes = append(AddToSchemes,
-		healthchecksv1alpha1.SchemeBuilder.AddToScheme,
+		anthropicv1alpha1.SchemeBuilder.AddToScheme,
 	)
 }
 

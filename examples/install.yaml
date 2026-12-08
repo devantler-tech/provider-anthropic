@@ -1,8 +1,46 @@
 ---
 # Installs the provider. Replace the tag with a released version.
+#
+# The provider authenticates to Anthropic with its own pod's identity: the
+# DeploymentRuntimeConfig below projects a Kubernetes service account token
+# with the audience https://api.anthropic.com into the fixed path the provider
+# reads, /var/run/secrets/anthropic.com/token, and gives the pod a stable
+# service account name, so that the Console bootstrap federation rule can
+# match its subject:
+#   system:serviceaccount:crossplane-system:provider-anthropic
 apiVersion: pkg.crossplane.io/v1
 kind: Provider
 metadata:
-  name: provider-healthchecks
+  name: provider-anthropic
 spec:
-  package: ghcr.io/devantler-tech/provider-healthchecks:v0.1.0
+  package: ghcr.io/devantler-tech/provider-anthropic:v0.1.0
+  runtimeConfigRef:
+    name: provider-anthropic
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-anthropic
+spec:
+  serviceAccountTemplate:
+    metadata:
+      name: provider-anthropic
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              volumeMounts:
+                - name: anthropic-identity
+                  mountPath: /var/run/secrets/anthropic.com
+                  readOnly: true
+          volumes:
+            - name: anthropic-identity
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      audience: https://api.anthropic.com
+                      expirationSeconds: 600
+                      path: token

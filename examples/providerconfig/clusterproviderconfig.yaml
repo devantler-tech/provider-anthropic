@@ -1,14 +1,19 @@
 ---
 # Managed resources use the ClusterProviderConfig named "default" unless they
-# set spec.providerConfigRef.
-apiVersion: healthchecks.m.crossplane.io/v1alpha1
+# set spec.providerConfigRef. Whoever can create a managed resource of this
+# provider acts as an Anthropic organization admin, so the provider refuses
+# every managed resource outside spec.allowedNamespaces. List only namespaces
+# that platform admins alone can write to.
+apiVersion: anthropic.m.crossplane.io/v1alpha1
 kind: ClusterProviderConfig
 metadata:
   name: default
 spec:
+  allowedNamespaces:
+    - anthropic-admin
   credentials:
     source: Secret
     secretRef:
-      name: healthchecks-credentials
+      name: anthropic-federation
       namespace: crossplane-system
-      key: credentials
+      key: federation
