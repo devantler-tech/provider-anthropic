@@ -138,9 +138,9 @@ jobs:
         # writes a multi-arch index (one xpkg per platform), and this is the
         # index's digest.
         run: |
-          digest="$(docker buildx imagetools inspect "ghcr.io/devantler-tech/provider-healthchecks:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          digest="$(docker buildx imagetools inspect "ghcr.io/devantler-tech/provider-anthropic:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::Cannot resolve the digest of ghcr.io/devantler-tech/provider-healthchecks:${VERSION}; got '${digest}'"
+            echo "::error::Cannot resolve the digest of ghcr.io/devantler-tech/provider-anthropic:${VERSION}; got '${digest}'"
             exit 1
           fi
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
@@ -152,7 +152,7 @@ jobs:
     # ProviderRevision's package-runtime Deployment runs THIS image. The publish
     # job above does not sign, so the signature is attached here right after it
     # pushes. The Fulcio certificate identity this produces is
-    #   https://github.com/devantler-tech/provider-healthchecks/.github/workflows/publish-provider-package.yml@refs/tags/<version>
+    #   https://github.com/devantler-tech/provider-anthropic/.github/workflows/publish-provider-package.yml@refs/tags/<version>
     # which the platform policy accepts alongside its publish-app identity.
     needs: publish-provider-package
     runs-on: ubuntu-latest
@@ -176,4 +176,4 @@ jobs:
         # via env, never inline ${{ }} in run: (zizmor template-injection).
         env:
           DIGEST: ${{ needs.publish-provider-package.outputs.digest }}
-        run: cosign sign --yes --recursive "ghcr.io/devantler-tech/provider-healthchecks@${DIGEST}"
+        run: cosign sign --yes --recursive "ghcr.io/devantler-tech/provider-anthropic@${DIGEST}"

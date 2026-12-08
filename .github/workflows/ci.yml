@@ -256,7 +256,7 @@ jobs:
           persist-credentials: false
 
       # The examples are what adopters copy-paste, so they must be accepted by a
-      # real API server. This needs no Healthchecks instance and no credentials, which
+      # real API server. This needs no Anthropic organization and no credentials, which
       # is why it can gate ordinary pull requests.
       - name: Create a Throwaway Cluster
         uses: helm/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1.12.0

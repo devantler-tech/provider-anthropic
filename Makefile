@@ -1,6 +1,6 @@
 # ====================================================================================
 # Setup Project
-PROJECT_NAME := provider-healthchecks
+PROJECT_NAME := provider-anthropic
 PROJECT_REPO := github.com/devantler-tech/$(PROJECT_NAME)
 
 PLATFORMS ?= linux_amd64 linux_arm64
@@ -69,7 +69,7 @@ endif
 
 # NOTE(hasheddan): we force image building to happen prior to xpkg build so that
 # we ensure image is present in daemon.
-xpkg.build.provider-healthchecks: do.build.images
+xpkg.build.provider-anthropic: do.build.images
 
 fallthrough: submodules
 	@echo Initial setup complete. Running make again . . .
@@ -109,9 +109,9 @@ dev: $(KIND) $(KUBECTL)
 	@$(INFO) Creating kind cluster
 	@$(KIND) create cluster --name=$(PROJECT_NAME)-dev
 	@$(KUBECTL) cluster-info --context kind-$(PROJECT_NAME)-dev
-	@$(INFO) Installing Healthchecks provider CRDs
+	@$(INFO) Installing Anthropic provider CRDs
 	@$(KUBECTL) apply -R -f package/crds
-	@$(INFO) Starting Healthchecks provider controllers
+	@$(INFO) Starting Anthropic provider controllers
 	@$(GO) run cmd/provider/main.go --debug
 
 dev-clean: $(KIND) $(KUBECTL)
