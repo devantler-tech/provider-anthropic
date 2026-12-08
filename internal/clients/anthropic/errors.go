@@ -199,18 +199,24 @@ func isErrorCode(s string) bool {
 
 // withoutPath keeps only the scheme and host of the URL that a *url.Error
 // repeats. A request URL can hold IDs and query parameters, and the error
-// reaches the managed resource's conditions and events.
+// reaches the managed resource's conditions and events. It returns a new
+// url.Error rather than err: a wrapper such as the SDK's token exchange
+// error formatted its message, URL included, before it got here. An error
+// whose URL has no path already, such as one exchangeError returned, is
+// kept with its context.
 func withoutPath(err error) error {
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		u, parseErr := url.Parse(urlErr.URL)
-		if parseErr != nil {
-			urlErr.URL = "[redacted]"
-		} else {
-			urlErr.URL = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
-		}
+	if !errors.As(err, &urlErr) {
+		return err
 	}
-	return err
+	safe := "[redacted]"
+	if u, parseErr := url.Parse(urlErr.URL); parseErr == nil {
+		safe = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+	}
+	if urlErr.URL == safe {
+		return err
+	}
+	return &url.Error{Op: urlErr.Op, URL: safe, Err: urlErr.Err}
 }
 
 // truncate shortens s to maxErrorMessageBytes without splitting a rune.

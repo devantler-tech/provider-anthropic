@@ -123,6 +123,12 @@ func TestWithoutPath(t *testing.T) {
 	if strings.Contains(err.Error(), "%zz") {
 		t.Fatalf("withoutPath() kept an unparsable URL: %q", err)
 	}
+	// The SDK's token exchange wraps the url.Error in a message it formats
+	// right away, so that message already holds the whole URL.
+	wrapped := fmt.Errorf("ExchangeFederationAssertion: post: %w", &url.Error{Op: "Post", URL: "https://api.anthropic.com/v1/oauth/token?x=y", Err: errors.New("connection refused")})
+	if got := withoutPath(wrapped).Error(); strings.Contains(got, "/v1/") || strings.Contains(got, "x=y") {
+		t.Fatalf("withoutPath() of a wrapped error = %q, want it without the path", got)
+	}
 }
 
 func TestTransportErrorIsSanitized(t *testing.T) {
@@ -135,6 +141,16 @@ func TestTransportErrorIsSanitized(t *testing.T) {
 	_, err := c.GetServiceAccount(context.Background(), "svac_secretpath")
 	if err == nil || strings.Contains(err.Error(), "svac_secretpath") || strings.Contains(err.Error(), "/v1/") {
 		t.Fatalf("GetServiceAccount() on a closed server error = %v, want one without the path", err)
+	}
+}
+
+func TestExchangeTransportErrorIsSanitized(t *testing.T) {
+	srv := anthropictest.New(t)
+	c, _, _ := newTestClient(t, srv)
+	srv.Close()
+	_, err := c.GetServiceAccount(context.Background(), "svac_secretpath")
+	if err == nil || !strings.Contains(err.Error(), "cannot exchange") || strings.Contains(err.Error(), "/v1/") {
+		t.Fatalf("GetServiceAccount() with an unreachable token endpoint error = %v, want an exchange error without the path", err)
 	}
 }
 
