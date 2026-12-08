@@ -1,0 +1,26 @@
+---
+# A heartbeat that expects a ping every 5 minutes, with 5 minutes of grace,
+# and notifies two integrations, named exactly as they are in Healthchecks
+# (an integration's id works too). The provider writes the check's ping URL
+# to the Secret prod-heartbeat-ping, under the key pingURL, for the workload
+# that pings it. To adopt an existing check instead of creating one, set the
+# crossplane.io/external-name annotation to its UUID. Deleting this resource
+# deletes the check and its ping history.
+apiVersion: healthchecks.m.crossplane.io/v1alpha1
+kind: Check
+metadata:
+  name: prod-heartbeat
+  namespace: default
+spec:
+  forProvider:
+    name: Production heartbeat
+    slug: prod-heartbeat
+    tags:
+      - prod
+    timeout: 300
+    grace: 300
+    channels:
+      - Ops email
+      - On-call phone
+  writeConnectionSecretToRef:
+    name: prod-heartbeat-ping

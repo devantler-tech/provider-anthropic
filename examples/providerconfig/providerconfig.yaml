@@ -1,0 +1,28 @@
+---
+# A namespaced ProviderConfig reads its credentials from a Secret in its own
+# namespace. Managed resources in that namespace select it with
+# spec.providerConfigRef: {kind: ProviderConfig, name: healthchecks}.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: healthchecks-credentials
+  namespace: default
+type: Opaque
+stringData:
+  credentials: |
+    {
+      "apiKey": "REPLACE_WITH_READ_WRITE_API_KEY"
+    }
+---
+apiVersion: healthchecks.m.crossplane.io/v1alpha1
+kind: ProviderConfig
+metadata:
+  name: healthchecks
+  namespace: default
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      name: healthchecks-credentials
+      namespace: default
+      key: credentials

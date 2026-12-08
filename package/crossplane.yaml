@@ -1,0 +1,14 @@
+---
+apiVersion: meta.pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-healthchecks
+  annotations:
+    meta.crossplane.io/source: github.com/devantler-tech/provider-healthchecks
+    meta.crossplane.io/license: Apache-2.0
+    meta.crossplane.io/description: |
+      A native Crossplane provider for Healthchecks.io: cron job and
+      heartbeat checks, on healthchecks.io or a self-hosted Healthchecks.
+spec:
+  capabilities:
+    - SafeStart

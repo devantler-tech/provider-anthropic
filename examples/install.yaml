@@ -1,0 +1,8 @@
+---
+# Installs the provider. Replace the tag with a released version.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-healthchecks
+spec:
+  package: ghcr.io/devantler-tech/provider-healthchecks:v0.1.0

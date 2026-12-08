@@ -1,0 +1,14 @@
+---
+# Managed resources use the ClusterProviderConfig named "default" unless they
+# set spec.providerConfigRef.
+apiVersion: healthchecks.m.crossplane.io/v1alpha1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      name: healthchecks-credentials
+      namespace: crossplane-system
+      key: credentials
