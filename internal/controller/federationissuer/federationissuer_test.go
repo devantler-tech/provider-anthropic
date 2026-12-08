@@ -231,14 +231,18 @@ func TestSameJWKS(t *testing.T) {
 		got  anthropic.JWKS
 		same bool
 	}{
-		"Unmanaged":          {want: nil, got: anthropic.JWKS{Type: anthropic.JWKSInline}, same: true},
-		"OtherType":          {want: discovery, got: anthropic.JWKS{Type: anthropic.JWKSExplicitURL}},
-		"CANotReported":      {want: discovery, got: anthropic.JWKS{Type: anthropic.JWKSDiscovery}, same: true},
-		"CADiffers":          {want: discovery, got: anthropic.JWKS{Type: anthropic.JWKSDiscovery, CACertPEM: "OTHER"}},
-		"KeysNotReported":    {want: inlineJWKS(`{"kid":"k1"}`), got: anthropic.JWKS{Type: anthropic.JWKSInline}, same: true},
-		"KeysSameAsNumbers":  {want: inlineJWKS(`{"kid":"k1","x":1}`), got: anthropic.JWKS{Type: anthropic.JWKSInline, Keys: []map[string]any{{"kid": "k1", "x": int64(1)}}}, same: true},
-		"KeysDiffer":         {want: inlineJWKS(`{"kid":"k1"}`), got: anthropic.JWKS{Type: anthropic.JWKSInline, Keys: []map[string]any{{"kid": "k2"}}}},
-		"ExplicitURLDiffers": {want: &v1alpha1.JWKS{Type: anthropic.JWKSExplicitURL, URL: ptr.To("https://a")}, got: anthropic.JWKS{Type: anthropic.JWKSExplicitURL, URL: "https://b"}},
+		"Unmanaged":     {want: nil, got: anthropic.JWKS{Type: anthropic.JWKSInline}, same: true},
+		"OtherType":     {want: discovery, got: anthropic.JWKS{Type: anthropic.JWKSExplicitURL}},
+		"CANotReported": {want: discovery, got: anthropic.JWKS{Type: anthropic.JWKSDiscovery}, same: true},
+		"CADiffers":     {want: discovery, got: anthropic.JWKS{Type: anthropic.JWKSDiscovery, CACertPEM: "OTHER"}},
+		// An update replaces the whole JWKS, so sending the spec removes a CA
+		// or discovery base that it leaves out.
+		"CARemoved":            {want: &v1alpha1.JWKS{Type: anthropic.JWKSDiscovery}, got: anthropic.JWKS{Type: anthropic.JWKSDiscovery, CACertPEM: "PEM"}},
+		"DiscoveryBaseRemoved": {want: &v1alpha1.JWKS{Type: anthropic.JWKSDiscovery}, got: anthropic.JWKS{Type: anthropic.JWKSDiscovery, DiscoveryBase: "https://oidc.example"}},
+		"KeysNotReported":      {want: inlineJWKS(`{"kid":"k1"}`), got: anthropic.JWKS{Type: anthropic.JWKSInline}, same: true},
+		"KeysSameAsNumbers":    {want: inlineJWKS(`{"kid":"k1","x":1}`), got: anthropic.JWKS{Type: anthropic.JWKSInline, Keys: []map[string]any{{"kid": "k1", "x": int64(1)}}}, same: true},
+		"KeysDiffer":           {want: inlineJWKS(`{"kid":"k1"}`), got: anthropic.JWKS{Type: anthropic.JWKSInline, Keys: []map[string]any{{"kid": "k2"}}}},
+		"ExplicitURLDiffers":   {want: &v1alpha1.JWKS{Type: anthropic.JWKSExplicitURL, URL: ptr.To("https://a")}, got: anthropic.JWKS{Type: anthropic.JWKSExplicitURL, URL: "https://b"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

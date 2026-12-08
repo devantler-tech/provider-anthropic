@@ -219,18 +219,26 @@ func TestMembershipsRole(t *testing.T) {
 	}
 }
 
+// TestMembershipsUnmanagedWithoutWorkspaceIDs leaves memberships alone when
+// workspaceIds is unset or empty: the provider drops an empty list whenever it
+// saves the resource, so the two cannot be told apart and neither removes any.
 func TestMembershipsUnmanagedWithoutWorkspaceIDs(t *testing.T) {
-	srv, c := controllertest.Client(t)
-	a := srv.AddServiceAccount("ci")
-	w := srv.AddWorkspace("apps")
-	srv.Lock()
-	srv.Memberships[a.ID] = []anthropictest.Membership{{ServiceAccountID: a.ID, WorkspaceID: w.ID, WorkspaceRole: "workspace_user"}}
-	srv.Unlock()
-	cr := newCR("ci")
-	meta.SetExternalName(cr, a.ID)
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil || !obs.ResourceUpToDate {
-		t.Fatalf("Observe() = %+v, %v; memberships are not managed without workspaceIds", obs, err)
+	for name, ids := range map[string][]string{"Unset": nil, "Empty": {}} {
+		t.Run(name, func(t *testing.T) {
+			srv, c := controllertest.Client(t)
+			a := srv.AddServiceAccount("ci")
+			w := srv.AddWorkspace("apps")
+			srv.Lock()
+			srv.Memberships[a.ID] = []anthropictest.Membership{{ServiceAccountID: a.ID, WorkspaceID: w.ID, WorkspaceRole: "workspace_user"}}
+			srv.Unlock()
+			cr := newCR("ci")
+			cr.Spec.ForProvider.WorkspaceIDs = ids
+			meta.SetExternalName(cr, a.ID)
+			obs, err := NewExternal(c).Observe(context.Background(), cr)
+			if err != nil || !obs.ResourceUpToDate {
+				t.Fatalf("Observe() = %+v, %v; memberships are not managed without workspaceIds", obs, err)
+			}
+		})
 	}
 }
 

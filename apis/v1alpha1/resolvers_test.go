@@ -120,3 +120,17 @@ func TestReferenceMissing(t *testing.T) {
 		t.Fatal("ResolveReferences() resolved a reference to a workspace that does not exist")
 	}
 }
+
+// TestServiceAccountReferenceToObjectWithoutID is TestReferenceToObjectWithoutID
+// for the list of workspaces, which resolves through another code path.
+func TestServiceAccountReferenceToObjectWithoutID(t *testing.T) {
+	c := kube(t, named(&Workspace{}, ns, "pending", "", nil))
+	sa := named(&ServiceAccount{}, ns, "ci", "", nil)
+	sa.Spec.ForProvider.WorkspaceIDRefs = []xpv2.NamespacedReference{{Name: "pending"}}
+	if err := sa.ResolveReferences(context.Background(), c); err == nil {
+		t.Fatal("ResolveReferences() resolved a reference to a workspace without an ID")
+	}
+	if got := sa.Spec.ForProvider.WorkspaceIDs; got != nil {
+		t.Fatalf("workspaceIds = %v, want them unset", got)
+	}
+}
