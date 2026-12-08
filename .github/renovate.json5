@@ -37,6 +37,18 @@
       "depNameTemplate": "golangci/golangci-lint"
     },
     {
+      // We want a PR to bump the govulncheck version used through an env
+      // variable in any Github Actions, taking it from its Go module.
+      "customType": "regex",
+      "description": "Bump govulncheck version in workflows",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "GOVULNCHECK_VERSION: [\"']?(?<currentValue>[^\"'\\n]+)[\"']?\\n"
+      ],
+      "datasourceTemplate": "go",
+      "depNameTemplate": "golang.org/x/vuln"
+    },
+    {
       // We want a PR to bump docker buildx versions used through env variables in
       // any Github Actions, taking it from the official Github repository releases.
       "customType": "regex",
