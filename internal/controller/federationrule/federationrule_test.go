@@ -394,3 +394,49 @@ func TestDeleteGone(t *testing.T) {
 		t.Fatalf("Delete() of a rule that is gone = %v", err)
 	}
 }
+
+func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
+	f := newFixture(t)
+	r := f.srv.AddRule("ci", f.issuer, f.account, f.workspace)
+	cr := f.cr("ci")
+	controllertest.WithoutLateInitialize(cr)
+	obs, err := NewExternal(f.c).Observe(context.Background(), cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != r.ID {
+		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), r.ID)
+	}
+	if p := cr.Spec.ForProvider; p.TokenLifetimeSeconds != nil || p.Description != nil {
+		t.Fatalf("spec = %+v; want it left unset without LateInitialize", p)
+	}
+}
+
+func TestObserveRefusesConsoleOnlyRule(t *testing.T) {
+	f := newFixture(t)
+	r := f.srv.AddRule("ci", f.issuer, f.account, f.workspace)
+	f.srv.Lock()
+	f.srv.Rules[r.ID].OAuthScope = "org:admin"
+	f.srv.Unlock()
+	cr := f.cr("ci")
+	// A rule only the Console may change is never adopted: every update
+	// would fail, and a delete could lock the provider out.
+	if _, err := NewExternal(f.c).Observe(context.Background(), cr); err == nil || !strings.Contains(err.Error(), "only the Console") {
+		t.Fatalf("Observe() error = %v, want the org:admin rule refused", err)
+	}
+}
+
+func TestObserveRefusesOwnRule(t *testing.T) {
+	f := newFixture(t)
+	r := f.srv.AddRule("ci", f.issuer, f.account, f.workspace)
+	f.srv.Lock()
+	own := *f.srv.Rules[r.ID]
+	own.ID = anthropictest.FederationRuleID
+	f.srv.Rules[own.ID] = &own
+	delete(f.srv.Rules, r.ID)
+	f.srv.Unlock()
+	cr := f.cr("ci")
+	if _, err := NewExternal(f.c).Observe(context.Background(), cr); err == nil || !strings.Contains(err.Error(), "signs in with") {
+		t.Fatalf("Observe() error = %v, want the provider's own rule refused", err)
+	}
+}

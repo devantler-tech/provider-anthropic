@@ -32,6 +32,10 @@ const (
 
 	// unsupported is how the API server refuses a value outside an enum.
 	unsupported = "Unsupported value"
+
+	// sameNamespace is how a reference or selector into another namespace is
+	// refused.
+	sameNamespace = "references and selectors stay in the resource's own namespace: leave namespace unset"
 )
 
 // A crd validates objects of one kind as the API server does on create:
@@ -266,6 +270,17 @@ func TestValidation(t *testing.T) {
 			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceRole: workspace_owner}}}`,
 			wantErr:  unsupported,
 		},
+		"ServiceAccountWorkspaceSelector": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceIdSelector: {matchLabels: {team: apps}}}}}`,
+		},
+		"ServiceAccountWorkspaceRefOtherNamespace": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceIdRefs: [{name: apps}, {name: other, namespace: other}]}}}`,
+			wantErr:  "spec.forProvider.workspaceIdRefs: Invalid value: " + sameNamespace,
+		},
+		"ServiceAccountWorkspaceSelectorOtherNamespace": {
+			manifest: `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceIdSelector: {namespace: other, matchLabels: {team: apps}}}}}`,
+			wantErr:  "spec.forProvider.workspaceIdSelector: Invalid value: " + sameNamespace,
+		},
 
 		"IssuerDiscovery":   {manifest: issuer + `, jwks: {type: discovery, discoveryBase: "https://keys.example.com"}, checkJti: true, maxJwtLifetimeSeconds: 3600}}}`},
 		"IssuerExplicitURL": {manifest: issuer + `, jwks: {type: explicit_url, url: "https://keys.example.com/jwks.json"}}}}`},
@@ -338,6 +353,33 @@ func TestValidation(t *testing.T) {
 		"RuleTokenLifetimeTooShort": {
 			manifest: rule + `, tokenLifetimeSeconds: 59}}}`,
 			wantErr:  "spec.forProvider.tokenLifetimeSeconds in body should be greater than or equal to 60",
+		},
+		"RuleRefSameNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdSelector: {matchLabels: {app: ci}}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+		},
+		"RuleIssuerRefOtherNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster, namespace: other}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.issuerIdRef: Invalid value: " + sameNamespace,
+		},
+		"RuleIssuerSelectorOtherNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdSelector: {namespace: other, matchLabels: {app: ci}}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.issuerIdSelector: Invalid value: " + sameNamespace,
+		},
+		"RuleTargetRefOtherNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci, namespace: team-a}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.target.serviceAccountIdRef: Invalid value: " + sameNamespace,
+		},
+		"RuleTargetSelectorOtherNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdSelector: {namespace: team-a, matchLabels: {app: ci}}}, workspaceIdRef: {name: apps}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.target.serviceAccountIdSelector: Invalid value: " + sameNamespace,
+		},
+		"RuleWorkspaceRefOtherNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdRef: {name: apps, namespace: other}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.workspaceIdRef: Invalid value: " + sameNamespace,
+		},
+		"RuleWorkspaceSelectorOtherNamespace": {
+			manifest: `{kind: FederationRule, spec: {forProvider: {name: ci, issuerIdRef: {name: cluster}, match: {subjectPrefix: "system:"}, target: {serviceAccountIdRef: {name: ci}}, workspaceIdSelector: {namespace: other, matchLabels: {app: ci}}, oauthScope: "workspace:developer"}}}`,
+			wantErr:  "spec.forProvider.workspaceIdSelector: Invalid value: " + sameNamespace,
 		},
 
 		"ClusterProviderConfig": {

@@ -106,10 +106,11 @@ func (s Settings) complete() (Settings, error) {
 // every time.
 type Pool struct {
 	settings Settings
-	ledger   *ledger
 
 	mu      sync.Mutex
 	clients map[string]*Client
+	// ledgers holds one identity token ledger per organization ID.
+	ledgers map[string]*ledger
 }
 
 // NewPool returns a pool of clients with the given settings.
@@ -118,7 +119,7 @@ func NewPool(s Settings) (*Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Pool{settings: s, ledger: &ledger{}, clients: map[string]*Client{}}, nil
+	return &Pool{settings: s, clients: map[string]*Client{}, ledgers: map[string]*ledger{}}, nil
 }
 
 // Client returns the client of the named ClusterProviderConfig. It reuses
@@ -130,7 +131,12 @@ func (p *Pool) Client(name string, fed Federation) *Client {
 	if c, ok := p.clients[name]; ok && c.fed == fed {
 		return c
 	}
-	c := newClient(p.settings, fed, newTokenSource(p.settings, fed, p.ledger))
+	l, ok := p.ledgers[fed.OrganizationID]
+	if !ok {
+		l = &ledger{}
+		p.ledgers[fed.OrganizationID] = l
+	}
+	c := newClient(p.settings, fed, newTokenSource(p.settings, fed, l))
 	p.clients[name] = c
 	return c
 }
@@ -190,6 +196,12 @@ func (c *Client) authorize(req *http.Request, next option.MiddlewareNext) (*http
 		c.tokens.Invalidate(token)
 	}
 	return resp, err
+}
+
+// FederationRuleID returns the ID of the federation rule the client signs in
+// with.
+func (c *Client) FederationRuleID() string {
+	return c.fed.FederationRuleID
 }
 
 // OrganizationID returns the ID of the organization the client manages, as

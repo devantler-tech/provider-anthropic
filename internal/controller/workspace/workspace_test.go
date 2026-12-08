@@ -286,3 +286,33 @@ func TestLateInitializeSkipsUnknownGeos(t *testing.T) {
 		t.Fatalf("lateInitialize() copied geos the CRD does not accept: %+v", p.DataResidency)
 	}
 }
+
+func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	w := srv.AddWorkspace(name)
+	cr := newCR(name)
+	controllertest.WithoutLateInitialize(cr)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Adoption still records the ID, but no field is filled in, so a later
+	// Console change to an unset field is not reverted.
+	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != w.ID {
+		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), w.ID)
+	}
+	if p := cr.Spec.ForProvider; p.DisplayColor != nil || p.DataResidency != nil {
+		t.Fatalf("spec = %+v, %+v; want it left unset without LateInitialize", p, p.DataResidency)
+	}
+}
+
+func TestLateInitializeKeepsDefaultGeoAllowed(t *testing.T) {
+	p := &v1alpha1.WorkspaceParameters{Name: name, DataResidency: &v1alpha1.DataResidency{AllowedInferenceGeos: []string{"us"}}}
+	w := &anthropic.Workspace{Name: name, AllowedInferenceGeos: []string{anthropic.Unrestricted}, DefaultInferenceGeo: "global", WorkspaceGeo: "us"}
+	lateInitialize(p, w)
+	// Filling in global would break the CRD's rule that the default is one
+	// of the allowed geos.
+	if dr := p.DataResidency; dr.DefaultInferenceGeo != nil || ptr.Deref(dr.WorkspaceGeo, "") != "us" {
+		t.Fatalf("data residency = %+v, want workspaceGeo filled and no default outside the allowed geos", dr)
+	}
+}

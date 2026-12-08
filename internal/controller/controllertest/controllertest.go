@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
+	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
+
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic/anthropictest"
 )
@@ -31,5 +34,13 @@ func Client(t *testing.T) (*anthropictest.Server, *anthropic.Client) {
 	return srv, pool.Client("default", anthropic.Federation{
 		OrganizationID:   anthropictest.OrganizationID,
 		FederationRuleID: anthropictest.FederationRuleID,
+	})
+}
+
+// WithoutLateInitialize gives mg every management policy but LateInitialize.
+func WithoutLateInitialize(mg resource.Managed) {
+	mg.SetManagementPolicies(xpv2.ManagementPolicies{
+		xpv2.ManagementActionObserve, xpv2.ManagementActionCreate,
+		xpv2.ManagementActionUpdate, xpv2.ManagementActionDelete,
 	})
 }

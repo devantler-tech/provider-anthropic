@@ -249,3 +249,20 @@ func TestSameJWKS(t *testing.T) {
 		})
 	}
 }
+
+func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	i := srv.AddIssuer("cluster", issuerURL)
+	cr := newCR("cluster")
+	controllertest.WithoutLateInitialize(cr)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != i.ID {
+		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), i.ID)
+	}
+	if p := cr.Spec.ForProvider; p.CheckJTI != nil || p.MaxJWTLifetimeSeconds != nil {
+		t.Fatalf("spec = %+v; want it left unset without LateInitialize", p)
+	}
+}

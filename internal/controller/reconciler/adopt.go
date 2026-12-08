@@ -12,6 +12,7 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/errors"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
+	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
 )
@@ -117,4 +118,14 @@ func Drift(fields map[string]bool) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// LateInitializes reports whether mg's management policies let the provider
+// fill unset spec fields from Anthropic. Without policies every action is
+// taken. The reconciler saves the whole object after the first Observe to
+// add its finalizer, so the provider must check this itself: it cannot rely
+// on the reconciler skipping the late-initialization update.
+func LateInitializes(mg resource.Managed) bool {
+	p := mg.GetManagementPolicies()
+	return len(p) == 0 || slices.Contains(p, xpv2.ManagementActionAll) || slices.Contains(p, xpv2.ManagementActionLateInitialize)
 }

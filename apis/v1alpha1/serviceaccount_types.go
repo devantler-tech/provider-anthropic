@@ -62,10 +62,12 @@ type ServiceAccountParameters struct {
 
 	// WorkspaceIDRefs reference Workspaces to fill workspaceIds with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self.all(r, !has(r.__namespace__))",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	WorkspaceIDRefs []xpv2.NamespacedReference `json:"workspaceIdRefs,omitempty"`
 
 	// WorkspaceIDSelector selects Workspaces to fill workspaceIds with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	WorkspaceIDSelector *xpv2.NamespacedSelector `json:"workspaceIdSelector,omitempty"`
 
 	// WorkspaceRole of the service account in each workspace of workspaceIds.

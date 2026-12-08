@@ -65,11 +65,14 @@ through Anthropic Workload Identity Federation:
 2. It exchanges that token at `POST /v1/oauth/token` (an RFC 7523 JWT bearer grant) under a
    federation rule you create once, by hand, in the Claude Console.
 3. It uses the access token until two minutes before it expires, then exchanges the identity token
-   again. The kubelet rotates the projected token well before then.
+   again. The kubelet rotates a projected token after 80% of its lifetime, so with the 600-second
+   token of the example runtime config a new one appears about every eight minutes.
 
 No key is stored anywhere: the Secret below holds only IDs. An identity token that carries a `jti`
 claim can be exchanged only once, so the provider re-reads the file for every exchange and never
 presents the same token twice; if the kubelet has not rotated it yet, the provider waits and retries.
+The identity tokens are shared by every ClusterProviderConfig of the same organization, so use one
+ClusterProviderConfig per organization: one whose exchange fails still uses up tokens the others need.
 
 ### 1. Bootstrap in the Claude Console
 
@@ -83,6 +86,8 @@ The provider can only manage federation rules with the `workspace:developer` and
 3. Create a **federation rule** with the scope `org:admin` that targets that service account and
    matches the provider's identity: subject `system:serviceaccount:crossplane-system:provider-anthropic`
    (adjust the namespace if Crossplane runs elsewhere) and audience `https://api.anthropic.com`.
+   Give it a token lifetime of at least 15 minutes, longer than one rotation of the identity token,
+   so that a new identity token is always there before the access token runs out.
 
 Note the rule's ID (`fdrl_…`) and your organization's ID.
 

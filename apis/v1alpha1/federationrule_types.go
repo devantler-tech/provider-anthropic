@@ -74,10 +74,12 @@ type FederationRuleTarget struct {
 
 	// ServiceAccountIDRef references a ServiceAccount to fill serviceAccountId with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	ServiceAccountIDRef *xpv2.NamespacedReference `json:"serviceAccountIdRef,omitempty"`
 
 	// ServiceAccountIDSelector selects a ServiceAccount to fill serviceAccountId with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	ServiceAccountIDSelector *xpv2.NamespacedSelector `json:"serviceAccountIdSelector,omitempty"`
 }
 
@@ -111,10 +113,12 @@ type FederationRuleParameters struct {
 
 	// IssuerIDRef references a FederationIssuer to fill issuerId with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	IssuerIDRef *xpv2.NamespacedReference `json:"issuerIdRef,omitempty"`
 
 	// IssuerIDSelector selects a FederationIssuer to fill issuerId with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	IssuerIDSelector *xpv2.NamespacedSelector `json:"issuerIdSelector,omitempty"`
 
 	// Match holds the conditions a token must meet for the rule to apply.
@@ -136,10 +140,12 @@ type FederationRuleParameters struct {
 
 	// WorkspaceIDRef references a Workspace to fill workspaceId with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	WorkspaceIDRef *xpv2.NamespacedReference `json:"workspaceIdRef,omitempty"`
 
 	// WorkspaceIDSelector selects a Workspace to fill workspaceId with.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	WorkspaceIDSelector *xpv2.NamespacedSelector `json:"workspaceIdSelector,omitempty"`
 
 	// AppliesToAllWorkspaces enables the rule in every workspace of the

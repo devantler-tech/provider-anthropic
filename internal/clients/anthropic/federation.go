@@ -137,10 +137,11 @@ const (
 	maxIdentityTokenBytes = 16 << 10
 )
 
-// A ledger remembers the last identity token that was presented to
-// Anthropic. Every client of a provider shares it, because they all read the
-// same identity token file, and Anthropic accepts a token that carries a jti
-// claim only once per issuer. Its lock also serializes the exchanges.
+// A ledger remembers the last identity token that was presented to one
+// Anthropic organization. Every client of that organization shares it,
+// because they all read the same identity token file, and Anthropic accepts
+// a token that carries a jti claim only once per issuer, and issuers belong
+// to one organization. Its lock also serializes the exchanges.
 type ledger struct {
 	mu   sync.Mutex
 	last [sha256.Size]byte
@@ -204,10 +205,7 @@ func (s *TokenSource) Token(ctx context.Context) (string, error) {
 		UserAgent:        userAgent(),
 	})
 	if err != nil {
-		// Anthropic answered, so it may have recorded the token's jti:
-		// presenting it again would only be refused as a replay.
-		var fe *config.FederationExchangeError
-		if errors.As(err, &fe) && fe.StatusCode < http.StatusInternalServerError {
+		if consumed(err) {
 			s.ledger.last, s.ledger.used = sum, true
 		}
 		return s.stale(exchangeError(err))
@@ -222,6 +220,15 @@ func (s *TokenSource) Token(ctx context.Context) (string, error) {
 		s.expiry = now.Add(time.Until(*creds.ExpiresAt))
 	}
 	return s.token, nil
+}
+
+// consumed reports whether a failed exchange may have used up its identity
+// token. When Anthropic answered, it may have recorded the token's jti, and
+// presenting it again would only be refused as a replay. A server error or a
+// rate limit refuses the request before the token is looked at.
+func consumed(err error) bool {
+	var fe *config.FederationExchangeError
+	return errors.As(err, &fe) && fe.StatusCode < http.StatusInternalServerError && fe.StatusCode != http.StatusTooManyRequests
 }
 
 // stale returns the current access token while it is still usable, and err

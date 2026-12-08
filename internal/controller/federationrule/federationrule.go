@@ -35,6 +35,10 @@ const (
 	errArchive      = "cannot archive Anthropic federation rule"
 	errUnresolved   = "spec.forProvider.%s is not resolved yet"
 	errIssuer       = "spec.forProvider.issuerId is %s but the rule uses issuer %s, and Anthropic cannot move a rule to another issuer; delete the rule and create a new one"
+
+	// The only scopes Anthropic lets a federated caller manage.
+	scopeDeveloper = "workspace:developer"
+	scopeInference = "workspace:inference"
 )
 
 // SetupGated adds a controller that reconciles FederationRules once their CRD exists.
@@ -85,6 +89,9 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.FederationRule) (ma
 	if err != nil || r == nil {
 		return managed.ExternalObservation{}, err
 	}
+	if err := manageable(r, e.client.FederationRuleID()); err != nil {
+		return managed.ExternalObservation{}, err
+	}
 	e.observed = r
 	cr.Status.AtProvider = observation(r)
 	cr.SetConditions(xpv2.Available())
@@ -100,12 +107,29 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.FederationRule) (ma
 	obs.ResourceUpToDate = len(drifted) == 0
 	obs.Diff = strings.Join(drifted, ", ")
 	e.managed = p.DeepCopy()
-	filled := reconciler.Fill(&p.Description, r.Description)
-	if r.TokenLifetimeSeconds > 0 {
-		filled = reconciler.Fill(&p.TokenLifetimeSeconds, r.TokenLifetimeSeconds) || filled
+	filled := false
+	if reconciler.LateInitializes(cr) {
+		filled = reconciler.Fill(&p.Description, r.Description)
+		if r.TokenLifetimeSeconds > 0 {
+			filled = reconciler.Fill(&p.TokenLifetimeSeconds, r.TokenLifetimeSeconds) || filled
+		}
 	}
 	obs.ResourceLateInitialized = filled || adopted
 	return obs, nil
+}
+
+// manageable refuses the rules the provider must leave alone: a rule whose
+// scope only the Console can change, such as an org:admin rule, because
+// every update would fail and a delete could lock the provider out, and the
+// rule the provider itself signs in with, whatever its scope.
+func manageable(r *anthropic.FederationRule, own string) error {
+	if r.ID == own {
+		return errors.Errorf("federation rule %s is the one the provider signs in with, so it is managed in the Console", r.ID)
+	}
+	if r.OAuthScope != scopeDeveloper && r.OAuthScope != scopeInference {
+		return errors.Errorf("federation rule %s has the scope %q, which only the Console can manage", r.ID, r.OAuthScope)
+	}
+	return nil
 }
 
 func (e *external) Create(ctx context.Context, cr *v1alpha1.FederationRule) (managed.ExternalCreation, error) {

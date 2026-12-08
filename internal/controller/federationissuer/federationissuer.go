@@ -104,9 +104,12 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.FederationIssuer) (
 	obs.ResourceUpToDate = len(drifted) == 0
 	obs.Diff = strings.Join(drifted, ", ")
 	e.managed = p.DeepCopy()
-	filled := reconciler.Fill(&p.CheckJTI, i.CheckJTI)
-	if i.MaxJWTLifetimeSeconds > 0 {
-		filled = reconciler.Fill(&p.MaxJWTLifetimeSeconds, i.MaxJWTLifetimeSeconds) || filled
+	filled := false
+	if reconciler.LateInitializes(cr) {
+		filled = reconciler.Fill(&p.CheckJTI, i.CheckJTI)
+		if i.MaxJWTLifetimeSeconds > 0 {
+			filled = reconciler.Fill(&p.MaxJWTLifetimeSeconds, i.MaxJWTLifetimeSeconds) || filled
+		}
 	}
 	obs.ResourceLateInitialized = filled || adopted
 	return obs, nil

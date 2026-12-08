@@ -92,7 +92,7 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.Workspace) (managed
 	obs.ResourceUpToDate = len(drifted) == 0
 	obs.Diff = strings.Join(drifted, ", ")
 	e.managed = p.DeepCopy()
-	obs.ResourceLateInitialized = lateInitialize(p, w) || adopted
+	obs.ResourceLateInitialized = (reconciler.LateInitializes(cr) && lateInitialize(p, w)) || adopted
 	return obs, nil
 }
 
@@ -217,13 +217,20 @@ func lateInitializeResidency(dr *v1alpha1.DataResidency, w *anthropic.Workspace)
 		dr.AllowedInferenceGeos = slices.Clone(w.AllowedInferenceGeos)
 		filled = true
 	}
-	if allIn([]string{w.DefaultInferenceGeo}, "global", "us") {
+	if allIn([]string{w.DefaultInferenceGeo}, "global", "us") && defaultAllowed(dr, w.DefaultInferenceGeo) {
 		filled = reconciler.Fill(&dr.DefaultInferenceGeo, w.DefaultInferenceGeo) || filled
 	}
 	if allIn([]string{w.WorkspaceGeo}, "us") {
 		filled = reconciler.Fill(&dr.WorkspaceGeo, w.WorkspaceGeo) || filled
 	}
 	return filled
+}
+
+// defaultAllowed reports whether geo may be the default inference geo of dr:
+// the CRD requires it to be one of the allowed geos unless they are
+// unrestricted or unset.
+func defaultAllowed(dr *v1alpha1.DataResidency, geo string) bool {
+	return dr.AllowedInferenceGeos == nil || slices.Contains(dr.AllowedInferenceGeos, anthropic.Unrestricted) || slices.Contains(dr.AllowedInferenceGeos, geo)
 }
 
 // allIn reports whether every value is one of the allowed ones.

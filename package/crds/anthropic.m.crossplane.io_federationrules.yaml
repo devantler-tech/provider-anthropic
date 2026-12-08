@@ -132,6 +132,10 @@ spec:
                     required:
                     - name
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
                   issuerIdSelector:
                     description: IssuerIDSelector selects a FederationIssuer to fill
                       issuerId with.
@@ -176,6 +180,10 @@ spec:
                             type: string
                         type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
                   match:
                     description: Match holds the conditions a token must meet for
                       the rule to apply.
@@ -284,6 +292,10 @@ spec:
                         required:
                         - name
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'references and selectors stay in the resource''s
+                            own namespace: leave namespace unset'
+                          rule: '!has(self.__namespace__)'
                       serviceAccountIdSelector:
                         description: ServiceAccountIDSelector selects a ServiceAccount
                           to fill serviceAccountId with.
@@ -328,6 +340,10 @@ spec:
                                 type: string
                             type: object
                         type: object
+                        x-kubernetes-validations:
+                        - message: 'references and selectors stay in the resource''s
+                            own namespace: leave namespace unset'
+                          rule: '!has(self.__namespace__)'
                     type: object
                     x-kubernetes-validations:
                     - message: set serviceAccountId, serviceAccountIdRef or serviceAccountIdSelector
@@ -387,6 +403,10 @@ spec:
                     required:
                     - name
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
                   workspaceIdSelector:
                     description: WorkspaceIDSelector selects a Workspace to fill workspaceId
                       with.
@@ -431,6 +451,10 @@ spec:
                             type: string
                         type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'references and selectors stay in the resource''s own
+                        namespace: leave namespace unset'
+                      rule: '!has(self.__namespace__)'
                 required:
                 - match
                 - name

@@ -330,3 +330,20 @@ func TestMembershipChanges(t *testing.T) {
 		t.Fatalf("membershipChanges() = %v, %v", add, remove)
 	}
 }
+
+func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	a := srv.AddServiceAccount("ci")
+	cr := newCR("ci")
+	controllertest.WithoutLateInitialize(cr)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != a.ID {
+		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), a.ID)
+	}
+	if p := cr.Spec.ForProvider; p.OrganizationRole != nil || p.Description != nil {
+		t.Fatalf("spec = %+v; want it left unset without LateInitialize", p)
+	}
+}

@@ -325,6 +325,46 @@ func TestTokenSharedIdentityAcrossConfigs(t *testing.T) {
 	}
 }
 
+func TestTokenIdentityPerOrganization(t *testing.T) {
+	srv := anthropictest.New(t)
+	clk := newClock()
+	id := newIdentity(t, "identity-token-1")
+	pool, err := NewPool(Settings{BaseURL: srv.URL, IdentityTokenFile: id.path, Now: clk.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := pool.Client("a", testFederation()).tokens.Token(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Each organization has its own issuers, so a token one organization
+	// has seen is still new to another.
+	other := testFederation()
+	other.OrganizationID = "org-other"
+	if _, err := pool.Client("b", other).tokens.Token(ctx); errors.Is(err, ErrIdentityTokenNotRotated) {
+		t.Fatalf("another organization's Token() error = %v, want an exchange", err)
+	}
+	if len(srv.ExchangesSoFar()) != 2 {
+		t.Fatalf("exchanges = %d, want one per organization", len(srv.ExchangesSoFar()))
+	}
+}
+
+func TestTokenExchangeRateLimitedMayRetry(t *testing.T) {
+	srv := anthropictest.New(t)
+	c, _, _ := newTestClient(t, srv)
+	srv.Fail("POST", "/v1/oauth/token", 429, "rate_limit_error")
+	_, err := c.tokens.Token(context.Background())
+	var exErr *TokenExchangeError
+	if !errors.As(err, &exErr) || exErr.StatusCode != 429 {
+		t.Fatalf("Token() error = %v, want a 429 TokenExchangeError", err)
+	}
+	// A rate-limited request is refused before the identity token is
+	// looked at, so it may be presented again.
+	if _, err := c.tokens.Token(context.Background()); err != nil {
+		t.Fatalf("Token() after a 429 error = %v", err)
+	}
+}
+
 func TestPoolReusesClientUntilSettingsChange(t *testing.T) {
 	pool, err := NewPool(Settings{})
 	if err != nil {

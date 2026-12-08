@@ -114,9 +114,12 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.ServiceAccount) (ma
 	obs.ResourceUpToDate = len(drifted) == 0
 	obs.Diff = strings.Join(drifted, ", ")
 	e.managed = p.DeepCopy()
-	filled := reconciler.Fill(&p.Description, s.Description)
-	if s.OrganizationRole != "" {
-		filled = reconciler.Fill(&p.OrganizationRole, s.OrganizationRole) || filled
+	filled := false
+	if reconciler.LateInitializes(cr) {
+		filled = reconciler.Fill(&p.Description, s.Description)
+		if s.OrganizationRole != "" {
+			filled = reconciler.Fill(&p.OrganizationRole, s.OrganizationRole) || filled
+		}
 	}
 	obs.ResourceLateInitialized = filled || adopted
 	return obs, nil
