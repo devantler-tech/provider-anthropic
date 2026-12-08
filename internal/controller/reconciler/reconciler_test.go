@@ -256,3 +256,40 @@ func TestFind(t *testing.T) {
 		})
 	}
 }
+
+// TestFindForgetsGoneID covers a replacement whose create response was lost:
+// the gone ID is dropped from the external name, which the reconciler saves
+// before it creates the replacement, so the next Find adopts the replacement
+// by name instead of creating another one.
+func TestFindForgetsGoneID(t *testing.T) {
+	srv := anthropictest.New(t)
+	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc(mrNamespace)).Build()
+	c, err := NewClient(context.Background(), kube, &tracker{}, newPool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := Lookup[anthropic.Workspace]{
+		Kind: "workspace", Prefix: anthropic.WorkspaceIDPrefix, Get: c.GetWorkspace, List: c.ListWorkspaces,
+		ID: func(w *anthropic.Workspace) string { return w.ID }, Name: func(w *anthropic.Workspace) string { return w.Name },
+		Archived: (*anthropic.Workspace).Archived,
+	}
+	old := srv.AddWorkspace("apps")
+	srv.Lock()
+	old.ArchivedAt = ptr.To(old.CreatedAt)
+	srv.Unlock()
+
+	mg := workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind)
+	meta.SetExternalName(mg, old.ID)
+	if got, adopted, err := Find(context.Background(), mg, "apps", lookup); err != nil || got != nil || adopted {
+		t.Fatalf("Find() = %v, adopted %v, %v; want the archived workspace gone", got, adopted, err)
+	}
+	if id := meta.GetExternalName(mg); id != "" {
+		t.Fatalf("external name = %q, want the gone ID dropped", id)
+	}
+
+	replacement := srv.AddWorkspace("apps")
+	got, adopted, err := Find(context.Background(), mg, "apps", lookup)
+	if err != nil || got == nil || got.ID != replacement.ID || !adopted {
+		t.Fatalf("Find() = %+v, adopted %v, %v; want the replacement %s adopted", got, adopted, err, replacement.ID)
+	}
+}

@@ -36,14 +36,20 @@ type Lookup[O any] struct {
 // Find returns the live object that mg manages, or nil when there is none.
 //
 // An external name with the kind's ID prefix names the object; an object
-// that Anthropic does not know, or that is archived, does not exist. Without
-// such an external name, Find adopts the only live object named name: it
-// sets mg's external name to the object's ID and reports adopted, so that
-// the reconciler saves it. Several live objects with that name are an error,
-// because adopting one of them would be a guess.
+// that Anthropic does not know, or that is archived, does not exist. Find
+// then drops that ID from mg's external name: the reconciler saves mg before
+// it creates a replacement, so if the create's response is lost, the next
+// Find adopts the replacement by name instead of creating another one.
+// Without such an external name, Find adopts the only live object named
+// name: it sets mg's external name to the object's ID and reports adopted,
+// so that the reconciler saves it. Several live objects with that name are
+// an error, because adopting one of them would be a guess.
 func Find[O any](ctx context.Context, mg resource.Managed, name string, l Lookup[O]) (obj *O, adopted bool, err error) {
 	if id := meta.GetExternalName(mg); strings.HasPrefix(id, l.Prefix) {
 		o, err := l.byID(ctx, id)
+		if err == nil && o == nil {
+			meta.RemoveAnnotations(mg, meta.AnnotationKeyExternalName)
+		}
 		return o, false, err
 	}
 	found, err := l.byName(ctx, name)
