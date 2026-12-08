@@ -497,6 +497,12 @@ func (s *Server) applyResidency(w http.ResponseWriter, body map[string]json.RawM
 		}
 		str(in, "workspace_geo", &dr.WorkspaceGeo)
 	}
+	// The default must be one of the allowed geos unless they are
+	// unrestricted, also when the request leaves either one out.
+	if geos, ok := dr.AllowedInferenceGeos.([]string); ok && !slices.Contains(geos, dr.DefaultInferenceGeo) {
+		writeError(w, http.StatusBadRequest, invalidRequest, "data_residency.default_inference_geo: must be one of allowed_inference_geos unless they are unrestricted")
+		return false
+	}
 	return true
 }
 
@@ -649,9 +655,17 @@ func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found_error", "service account not found")
 		return
 	}
-	all := make([]Membership, 0, 1+len(s.Memberships[a.ID]))
-	all = append(all, Membership{Type: "service_account_workspace_member", ServiceAccountID: a.ID, WorkspaceID: DefaultWorkspaceID, WorkspaceRole: "workspace_user", Implicit: true})
-	all = append(all, s.Memberships[a.ID]...)
+	// Memberships are listed only while the service account is active.
+	all := []Membership{}
+	if a.ArchivedAt == nil {
+		explicit := s.Memberships[a.ID]
+		// The implicit default-workspace membership is listed only when
+		// there is no explicit one.
+		if !slices.ContainsFunc(explicit, func(m Membership) bool { return m.WorkspaceID == DefaultWorkspaceID }) {
+			all = append(all, Membership{Type: "service_account_workspace_member", ServiceAccountID: a.ID, WorkspaceID: DefaultWorkspaceID, WorkspaceRole: "workspace_user", Implicit: true})
+		}
+		all = append(all, explicit...)
+	}
 	writePage(w, r, s.limit(r), all)
 }
 
@@ -694,18 +708,11 @@ func (s *Server) addMembership(w http.ResponseWriter, r *http.Request) {
 func (s *Server) removeMembership(w http.ResponseWriter, r *http.Request) {
 	id, wid := r.PathValue("id"), r.PathValue("wid")
 	resp := map[string]string{typeField: "service_account_workspace_member_deleted", "service_account_id": id, "workspace_id": wid}
-	if wid == DefaultWorkspaceID {
-		// The implicit membership cannot be removed: a no-op.
-		writeJSON(w, http.StatusOK, resp)
-		return
+	// Removal is idempotent. Removing an explicit default-workspace
+	// membership reverts to the implicit one, which cannot be removed.
+	if list, ok := s.Memberships[id]; ok {
+		s.Memberships[id] = slices.DeleteFunc(list, func(m Membership) bool { return m.WorkspaceID == wid })
 	}
-	list := s.Memberships[id]
-	i := slices.IndexFunc(list, func(m Membership) bool { return m.WorkspaceID == wid })
-	if i < 0 {
-		writeError(w, http.StatusNotFound, "not_found_error", "membership not found")
-		return
-	}
-	s.Memberships[id] = slices.Delete(list, i, i+1)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -926,14 +933,14 @@ func (s *Server) ruleProblem(rule *FederationRule) (status int, errType, message
 	switch {
 	case !nameRE.MatchString(rule.Name):
 		return http.StatusBadRequest, invalidRequest, "name: must match ^[a-z0-9-]+$"
-	case !slices.Contains([]string{"workspace:developer", "workspace:inference"}, rule.OAuthScope):
-		return http.StatusForbidden, "permission_error", "OAuth callers may only manage workspace:developer and workspace:inference rules"
+	case consoleOnly(rule):
+		return http.StatusForbidden, "permission_error", errConsoleOnly
 	case !s.liveIssuer(rule.IssuerID):
 		return http.StatusBadRequest, invalidRequest, "issuer_id: not found"
 	case !s.liveServiceAccount(rule.Target.ServiceAccountID):
 		return http.StatusBadRequest, invalidRequest, "target.service_account_id: not found"
-	case !hasMatcher(rule.Match):
-		return http.StatusBadRequest, invalidRequest, "match: set at least one of subject_prefix, claims and condition"
+	case matchProblem(rule.Match) != "":
+		return http.StatusBadRequest, invalidRequest, matchProblem(rule.Match)
 	case !rule.AppliesToAllWorkspaces && len(enabled(rule)) == 0:
 		return http.StatusBadRequest, invalidRequest, "workspace_id: required unless applies_to_all_workspaces is true"
 	case rule.TokenLifetimeSeconds < 60 || rule.TokenLifetimeSeconds > 86400:
@@ -952,10 +959,27 @@ func (s *Server) liveServiceAccount(id string) bool {
 	return ok && a.ArchivedAt == nil
 }
 
-// hasMatcher reports whether a rule's match has a matcher besides the
-// audience.
-func hasMatcher(m map[string]any) bool {
-	return m["subject_prefix"] != nil || m["claims"] != nil || m["condition"] != nil
+// matchProblem returns why Anthropic would refuse a rule's match, or "": it
+// needs a matcher besides the audience, and a condition must not be the
+// constant true. The fake does not evaluate CEL, so it only recognizes the
+// literal.
+func matchProblem(m map[string]any) string {
+	switch c, _ := m["condition"].(string); {
+	case m["subject_prefix"] == nil && m["claims"] == nil && m["condition"] == nil:
+		return "match: set at least one of subject_prefix, claims and condition"
+	case strings.TrimSpace(c) == "true":
+		return "match.condition: a constant-true expression is not allowed"
+	}
+	return ""
+}
+
+// errConsoleOnly is why Anthropic refuses an OAuth caller a rule whose
+// scope only a Console session may manage.
+const errConsoleOnly = "OAuth callers may only manage workspace:developer and workspace:inference rules"
+
+// consoleOnly reports whether only a Console session may manage rule.
+func consoleOnly(rule *FederationRule) bool {
+	return !slices.Contains([]string{"workspace:developer", "workspace:inference"}, rule.OAuthScope)
 }
 
 func (s *Server) createRule(w http.ResponseWriter, r *http.Request) {
@@ -1023,6 +1047,10 @@ func (s *Server) archiveRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
 		return
 	}
+	if consoleOnly(rule) {
+		writeError(w, http.StatusForbidden, "permission_error", errConsoleOnly)
+		return
+	}
 	if rule.ArchivedAt == nil {
 		t := now()
 		rule.ArchivedAt = &t
@@ -1037,8 +1065,10 @@ func (s *Server) listRuleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
 		return
 	}
+	// Only the explicit enablements: a legacy workspace_id or
+	// applies_to_all_workspaces is reported on the rule itself.
 	data := []map[string]any{}
-	for _, id := range enabled(rule) {
+	for _, id := range rule.WorkspaceIDs {
 		data = append(data, map[string]any{typeField: "federation_rule_workspace", "federation_rule_id": rule.ID, "workspace_id": id, "workspace_name": s.Workspaces[id].Name, "created_at": rule.CreatedAt})
 	}
 	// The subresource returns the whole set without pagination.
@@ -1057,7 +1087,11 @@ func (s *Server) addRuleWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if !s.liveWorkspace(body.WorkspaceID) {
+	switch {
+	case rule.ArchivedAt != nil:
+		writeError(w, http.StatusBadRequest, invalidRequest, "rule is archived")
+		return
+	case !s.liveWorkspace(body.WorkspaceID):
 		writeError(w, http.StatusBadRequest, invalidRequest, "workspace_id: not found")
 		return
 	}
@@ -1073,11 +1107,8 @@ func (s *Server) removeRuleWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
 		return
 	}
+	// Disabling is idempotent.
 	wid := r.PathValue("wid")
-	if !slices.Contains(enabled(rule), wid) {
-		writeError(w, http.StatusNotFound, "not_found_error", "the rule is not enabled in this workspace")
-		return
-	}
 	rule.WorkspaceIDs = slices.DeleteFunc(rule.WorkspaceIDs, func(id string) bool { return id == wid })
 	if rule.WorkspaceID != nil && *rule.WorkspaceID == wid {
 		rule.WorkspaceID = nil
