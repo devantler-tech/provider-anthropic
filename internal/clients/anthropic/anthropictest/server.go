@@ -710,6 +710,11 @@ func (s *Server) removeMembership(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]string{typeField: "service_account_workspace_member_deleted", "service_account_id": id, "workspace_id": wid}
 	// Removal is idempotent. Removing an explicit default-workspace
 	// membership reverts to the implicit one, which cannot be removed.
+	// Archived workspaces return 400.
+	if ws, ok := s.Workspaces[wid]; ok && ws.ArchivedAt != nil {
+		writeError(w, http.StatusBadRequest, invalidRequest, "workspace is archived")
+		return
+	}
 	if list, ok := s.Memberships[id]; ok {
 		s.Memberships[id] = slices.DeleteFunc(list, func(m Membership) bool { return m.WorkspaceID == wid })
 	}
@@ -1088,6 +1093,9 @@ func (s *Server) addRuleWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case consoleOnly(rule):
+		writeError(w, http.StatusForbidden, "permission_error", errConsoleOnly)
+		return
 	case rule.ArchivedAt != nil:
 		writeError(w, http.StatusBadRequest, invalidRequest, "rule is archived")
 		return
@@ -1105,6 +1113,10 @@ func (s *Server) removeRuleWorkspace(w http.ResponseWriter, r *http.Request) {
 	rule, ok := s.Rules[r.PathValue("id")]
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
+		return
+	}
+	if consoleOnly(rule) {
+		writeError(w, http.StatusForbidden, "permission_error", errConsoleOnly)
 		return
 	}
 	// Disabling is idempotent.

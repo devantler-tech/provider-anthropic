@@ -69,10 +69,12 @@ through Anthropic Workload Identity Federation:
    token of the example runtime config a new one appears about every eight minutes.
 
 No key is stored anywhere: the Secret below holds only IDs. An identity token that carries a `jti`
-claim can be exchanged only once, so the provider re-reads the file for every exchange and never
-presents a token again once Anthropic has accepted or refused it; if the kubelet has not rotated it
-yet, the provider waits and retries. Only a rate limit (429) or a server error (5xx), which Anthropic
-answers before it looks at the token, leaves the token unused, and the provider may present it again.
+claim can be exchanged only once, so the provider re-reads the file for every exchange and does not
+present a token again once Anthropic has answered with anything but a rate limit (429) or a server
+error (5xx); if the kubelet has not rotated it yet, the provider waits and retries. After such an
+answer, or when no readable answer arrives at all, the provider may present the same token again. If
+Anthropic had in fact accepted it, that second exchange is refused as a replay, and the provider waits
+for the next token.
 The identity tokens are shared by every ClusterProviderConfig of the same organization, so use one
 ClusterProviderConfig per organization: one whose exchange is refused still uses up tokens the
 others need.
@@ -173,8 +175,10 @@ annotation is absent, or is not an ID of that kind, the provider looks for a liv
 - several: an error that says how many, until you set the annotation to the ID of the right one;
 - none: the provider creates one.
 
-An ID that is unknown or archived counts as gone: the provider drops it from the annotation and
-creates a new object. When `spec.managementPolicies` includes `LateInitialize` (the default `*`
+An ID that is unknown or archived counts as gone. When the management policies allow `Create` (the
+default `*` does), the provider drops it from the annotation and creates a new object; without
+`Create` the ID stays, and the resource reports the object missing rather than taking over another
+one of the same name. When `spec.managementPolicies` includes `LateInitialize` (the default `*`
 does), an adopted object's unset optional fields are filled in from Anthropic (late initialization)
 and its ID is saved with the resource. Without it, such as with `[Observe]`, those fields stay unset,
 and an adoption may not be saved, so the provider finds the object by name again on each poll.
