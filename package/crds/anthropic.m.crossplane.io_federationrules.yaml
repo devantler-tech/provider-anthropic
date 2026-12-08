@@ -536,6 +536,48 @@ spec:
                   issuerId:
                     description: IssuerID of the rule.
                     type: string
+                  match:
+                    description: |-
+                      Match is what the rule matches, in the form of spec.forProvider.match.
+                      Copy it into the spec to manage an adopted rule without changing it.
+                    properties:
+                      audience:
+                        description: |-
+                          Audience must be one of the token's aud values. Anthropic expects its
+                          own audience for the issuer when it is unset.
+                        maxLength: 1024
+                        minLength: 1
+                        type: string
+                      claims:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Claims are exact string values that top-level claims of the token must
+                          have.
+                        maxProperties: 64
+                        minProperties: 1
+                        type: object
+                      condition:
+                        description: |-
+                          Condition is a CEL expression over the token's claims that must
+                          evaluate to true.
+                        maxLength: 4096
+                        minLength: 1
+                        type: string
+                      subjectPrefix:
+                        description: |-
+                          SubjectPrefix matches the token's sub claim exactly, or as a prefix
+                          when it ends with *. A lone * is rejected.
+                        maxLength: 1024
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: subjectPrefix cannot be a lone *
+                          rule: self != '*'
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set at least one of subjectPrefix, claims and condition
+                      rule: has(self.subjectPrefix) || has(self.claims) || has(self.condition)
                   name:
                     description: Name of the rule.
                     type: string

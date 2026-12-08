@@ -119,6 +119,12 @@ func TestObserveAdoptsByName(t *testing.T) {
 	if a := cr.Status.AtProvider; a.ID != r.ID || !slices.Equal(a.WorkspaceIDs, []string{f.workspace}) {
 		t.Fatalf("status.atProvider = %+v", a)
 	}
+	// The observed match shows exactly what the live rule matches, so that
+	// an adopted rule's spec can be written to match it before any update.
+	if m := cr.Status.AtProvider.Match; m == nil || ptr.Deref(m.SubjectPrefix, "") != "system:serviceaccount:apps:app" ||
+		m.Audience != nil || m.Claims != nil || m.Condition != nil {
+		t.Fatalf("status.atProvider.match = %+v, want only the live subject prefix", m)
+	}
 	wantDetails(t, obs.ConnectionDetails, r.ID, f.account, f.workspace)
 }
 

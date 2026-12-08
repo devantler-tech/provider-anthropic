@@ -290,6 +290,27 @@ func match(m v1alpha1.FederationRuleMatch) *anthropic.RuleMatch {
 	}
 }
 
+// observedMatch returns the live match in the form of the spec, leaving out
+// every matcher the rule does not use.
+func observedMatch(m anthropic.RuleMatch) *v1alpha1.FederationRuleMatch {
+	nonEmpty := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	var claims map[string]string
+	if len(m.Claims) > 0 {
+		claims = maps.Clone(m.Claims)
+	}
+	return &v1alpha1.FederationRuleMatch{
+		SubjectPrefix: nonEmpty(m.SubjectPrefix),
+		Audience:      nonEmpty(m.Audience),
+		Claims:        claims,
+		Condition:     nonEmpty(m.Condition),
+	}
+}
+
 // sameMatch compares two match blocks. Anthropic replaces the match as a
 // whole, so every matcher counts, set or not.
 func sameMatch(a, b anthropic.RuleMatch) bool {
@@ -330,6 +351,7 @@ func observation(r *anthropic.FederationRule) v1alpha1.FederationRuleObservation
 		Description:            r.Description,
 		IssuerID:               r.IssuerID,
 		ServiceAccountID:       r.ServiceAccountID,
+		Match:                  observedMatch(r.Match),
 		OAuthScope:             r.OAuthScope,
 		TokenLifetimeSeconds:   r.TokenLifetimeSeconds,
 		AppliesToAllWorkspaces: r.AppliesToAllWorkspaces,

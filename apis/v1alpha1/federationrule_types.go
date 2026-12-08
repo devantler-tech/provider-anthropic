@@ -179,6 +179,10 @@ type FederationRuleObservation struct {
 	// ServiceAccountID the rule's tokens act as.
 	ServiceAccountID string `json:"serviceAccountId,omitempty"`
 
+	// Match is what the rule matches, in the form of spec.forProvider.match.
+	// Copy it into the spec to manage an adopted rule without changing it.
+	Match *FederationRuleMatch `json:"match,omitempty"`
+
 	// OAuthScope of the rule.
 	OAuthScope string `json:"oauthScope,omitempty"`
 
