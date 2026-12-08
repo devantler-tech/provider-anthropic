@@ -45,11 +45,12 @@ type ServiceAccountParameters struct {
 	OrganizationRole *string `json:"organizationRole,omitempty"`
 
 	// WorkspaceIDs are the workspaces (wrkspc_...) the service account is an
-	// explicit member of. When set, the provider makes the explicit
-	// memberships exactly this set: it adds the missing ones and removes the
-	// others. Leave it, workspaceIdRefs and workspaceIdSelector unset to
-	// leave memberships unmanaged. The implicit membership in the
-	// organization's default workspace is never touched.
+	// explicit member of. When it lists at least one workspace, directly or
+	// through workspaceIdRefs or workspaceIdSelector, the provider makes the
+	// explicit memberships exactly this set: it adds the missing ones and
+	// removes the others. Unset or empty, memberships are not managed: an
+	// empty list removes none. The implicit membership in the organization's
+	// default workspace is never touched.
 	// +crossplane:generate:reference:type=Workspace
 	// +crossplane:generate:reference:refFieldName=WorkspaceIDRefs
 	// +crossplane:generate:reference:selectorFieldName=WorkspaceIDSelector

@@ -52,9 +52,12 @@ variable, and no Kubernetes object can set them.
 `TokenSource` (`internal/clients/anthropic/federation.go`) caches the access token per
 `ClusterProviderConfig` (the `Pool` keeps one client per config) and exchanges again two minutes
 before expiry. It does not use the SDK's own federation token cache: that one re-exchanges the same
-assertion on an advisory refresh or a 401, which Anthropic refuses for a token with a `jti`. A
-`ledger` shared by every client remembers the hash of the last assertion presented and serializes
-exchanges, so the same identity token is never presented twice, even by two configs.
+assertion on an advisory refresh or a 401, which Anthropic refuses for a token with a `jti`. The
+`Pool` keeps one `ledger` per organization, shared by every client of that organization; it
+remembers the hash of the last assertion presented and serializes the exchanges, so the same
+identity token is never presented twice to one organization, even by two configs. Configs of
+different organizations exchange the same token independently: each organization has its own
+issuers, and a `jti` is single-use per issuer.
 
 ## Behaviour that must not regress
 
@@ -67,22 +70,26 @@ exchanges, so the same identity token is never presented twice, even by two conf
   and `TestValidation/ClusterProviderConfigTokenPath` guard it.
 - **A single-use assertion is never replayed.** `TestTokenCachedUntilRefresh`,
   `TestTokenExpiredWithoutRotation`, `TestTokenNotReplayedAfter401`,
-  `TestTokenSharedIdentityAcrossConfigs`, `TestTokenExchangeServerErrorMayRetry` and
-  `TestPoolReusesClientUntilSettingsChange` guard it.
+  `TestTokenSharedIdentityAcrossConfigs`, `TestTokenExchangeServerErrorMayRetry`,
+  `TestTokenExchangeRateLimitedMayRetry` and `TestPoolReusesClientUntilSettingsChange` guard it.
 - **Nothing secret reaches a log, condition or event.** Errors carry the status, Anthropic's error
   type, a truncated message and the request ID, never the token, the assertion, a request URL or a
   body; transport errors lose their URL (`withoutPath`). `TestErrorMapping`,
-  `TestTransportErrorIsSanitized`, `TestWithoutPath`, `TestTokenExchangeRefusedIsSanitized` and
+  `TestTransportErrorIsSanitized`, `TestExchangeTransportErrorIsSanitized`, `TestWithoutPath`,
+  `TestTokenExchangeRefusedIsSanitized` and
   `TestAuthorizeRefusesOtherHosts` (the bearer token goes only to the API's own host) guard it.
 - **Adoption by name.** Without an ID as external name, exactly one live object with the spec's name
   is adopted (`ResourceLateInitialized`), several are an error, none means create. An unknown or
-  archived ID counts as gone. `TestFind` and every controller's `TestObserve*` guard it.
+  archived ID counts as gone and is dropped from the external name, so a replacement whose create
+  response was lost is adopted by name, not created twice. `TestFind`, `TestFindForgetsGoneID`
+  and every controller's `TestObserve*` guard it.
 - **Only a real 404 means gone.** Any other error is an error, never "does not exist".
 - **Update sends only what the user set and what differs.** `Update` uses the spec as it was before
   `Observe` late-initialized it in the same reconcile. Every controller's
   `TestUpdateSendsOnlyChangedFields` (or `…ManagedFields`) guards it; `TestUpdateKeepsConsoleAdmin`
   guards that an unchanged `admin` role is never sent.
-- **Memberships are exactly `workspaceIds`.** Implicit memberships are never removed.
+- **Memberships are exactly `workspaceIds` when it lists any.** Unset or empty, memberships are
+  not managed and existing explicit ones stay. Implicit memberships are never removed.
   `TestMemberships*` guard it.
 - **A federation rule's connection details are exactly** `FEDERATION_RULE_ID`, `ORGANIZATION_ID`,
   `SERVICE_ACCOUNT_ID`, `WORKSPACE_ID`. `TestConnectionDetailKeys` and `wantDetails` in
@@ -105,7 +112,9 @@ Not confirmed by the documentation; each is handled defensively and mirrored by 
 - `ca_cert_pem` and inline JWKS keys may not be returned; they are compared only when reported.
 - A federated token cannot give a service account the `admin` role; the client refuses it before
   sending.
-- A refused exchange (4xx) may have recorded the assertion's `jti`, so it is treated as used.
+- A refused exchange (4xx other than 429) may have recorded the assertion's `jti`, so it is treated
+  as used. A rate limit (429) or a server error (5xx) refuses the request before the token is looked
+  at, so the same assertion may be presented again (`consumed`).
 
 ## Validate before every PR
 

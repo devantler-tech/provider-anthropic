@@ -70,9 +70,12 @@ through Anthropic Workload Identity Federation:
 
 No key is stored anywhere: the Secret below holds only IDs. An identity token that carries a `jti`
 claim can be exchanged only once, so the provider re-reads the file for every exchange and never
-presents the same token twice; if the kubelet has not rotated it yet, the provider waits and retries.
+presents a token again once Anthropic has accepted or refused it; if the kubelet has not rotated it
+yet, the provider waits and retries. Only a rate limit (429) or a server error (5xx), which Anthropic
+answers before it looks at the token, leaves the token unused, and the provider may present it again.
 The identity tokens are shared by every ClusterProviderConfig of the same organization, so use one
-ClusterProviderConfig per organization: one whose exchange fails still uses up tokens the others need.
+ClusterProviderConfig per organization: one whose exchange is refused still uses up tokens the
+others need.
 
 ### 1. Bootstrap in the Claude Console
 
@@ -134,12 +137,20 @@ and a namespaced config would hand it to every namespace. A managed resource who
 use the `ClusterProviderConfig` named `default` unless they set `spec.providerConfigRef`.
 
 Several `ClusterProviderConfig`s work, but they share the one pod identity, and each exchange uses
-up the current token: a second one waits for the kubelet to rotate it (at most about eight minutes
-with the example's `expirationSeconds: 600`). Prefer one per provider.
+up the current token for that organization: a second one for the same organization waits for the
+kubelet to rotate it (at most about eight minutes with the example's `expirationSeconds: 600`).
+Configurations for different organizations do not wait for each other. Prefer one per organization.
 
 ## Use
 
-Start from the examples:
+The examples live in the namespace `anthropic-admin`, the one the example `ClusterProviderConfig`
+allows. Create it first:
+
+```sh
+kubectl create namespace anthropic-admin
+```
+
+Then start from the examples:
 
 - [`workspace.yaml`](examples/workspace.yaml) — a workspace that keeps inference in the US.
 - [`serviceaccount.yaml`](examples/serviceaccount.yaml) — a developer service account, a member of
@@ -162,8 +173,11 @@ annotation is absent, or is not an ID of that kind, the provider looks for a liv
 - several: an error that says how many, until you set the annotation to the ID of the right one;
 - none: the provider creates one.
 
-An ID that is unknown or archived counts as gone, and the provider creates a new object. Adopted
-objects' unset optional fields are filled in from Anthropic (late initialization).
+An ID that is unknown or archived counts as gone: the provider drops it from the annotation and
+creates a new object. When `spec.managementPolicies` includes `LateInitialize` (the default `*`
+does), an adopted object's unset optional fields are filled in from Anthropic (late initialization)
+and its ID is saved with the resource. Without it, such as with `[Observe]`, those fields stay unset,
+and an adoption may not be saved, so the provider finds the object by name again on each poll.
 
 ### What can change
 
@@ -174,12 +188,12 @@ objects' unset optional fields are filled in from Anthropic (late initialization
 | `FederationIssuer` | name, issuer URL, JWKS, `checkJti`, `maxJwtLifetimeSeconds`                             | —                                                                                    |
 | `FederationRule`   | name, description, match, target, scope, token lifetime, workspace or all workspaces    | issuer                                                                               |
 
-Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds`, when set, are
-its explicit workspace memberships, exactly: missing ones are added with `workspaceRole`, others are
-removed, and implicit memberships (such as the default workspace's) are left alone. Leave
-`workspaceIds` unset to not manage memberships. The provider cannot give a service account the
-`admin` organization role — only the Console can — but an admin service account made there can
-still be adopted and managed.
+Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds`, when they list
+at least one workspace, are its explicit workspace memberships, exactly: missing ones are added with
+`workspaceRole`, others are removed, and implicit memberships (such as the default workspace's) are
+left alone. Leave `workspaceIds` unset or empty to not manage memberships: an empty list removes
+none. The provider cannot give a service account the `admin` organization role — only the Console
+can — but an admin service account made there can still be adopted and managed.
 
 ### Federation rule connection details
 
