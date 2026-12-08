@@ -213,7 +213,7 @@ func lateInitialize(p *v1alpha1.WorkspaceParameters, w *anthropic.Workspace) boo
 // workspace and reports whether it filled any.
 func lateInitializeResidency(dr *v1alpha1.DataResidency, w *anthropic.Workspace) bool {
 	filled := false
-	if dr.AllowedInferenceGeos == nil && len(w.AllowedInferenceGeos) > 0 && allIn(w.AllowedInferenceGeos, "global", "us", anthropic.Unrestricted) {
+	if dr.AllowedInferenceGeos == nil && allowedFillable(dr, w.AllowedInferenceGeos) {
 		dr.AllowedInferenceGeos = slices.Clone(w.AllowedInferenceGeos)
 		filled = true
 	}
@@ -224,6 +224,16 @@ func lateInitializeResidency(dr *v1alpha1.DataResidency, w *anthropic.Workspace)
 		filled = reconciler.Fill(&dr.WorkspaceGeo, w.WorkspaceGeo) || filled
 	}
 	return filled
+}
+
+// allowedFillable reports whether the observed allowed geos may fill those of
+// dr: the CRD accepts them, and, like the default in the other direction,
+// they allow the default that dr already has.
+func allowedFillable(dr *v1alpha1.DataResidency, geos []string) bool {
+	if len(geos) == 0 || !allIn(geos, "global", "us", anthropic.Unrestricted) {
+		return false
+	}
+	return dr.DefaultInferenceGeo == nil || defaultAllowed(&v1alpha1.DataResidency{AllowedInferenceGeos: geos}, *dr.DefaultInferenceGeo)
 }
 
 // defaultAllowed reports whether geo may be the default inference geo of dr:

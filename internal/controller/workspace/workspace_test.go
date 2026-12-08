@@ -7,6 +7,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,9 @@ import (
 
 // name is the name of the workspace the tests manage.
 const name = "apps"
+
+// global is the inference geo that is not "us".
+const global = "global"
 
 func newCR(workspaceName string) *v1alpha1.Workspace {
 	return &v1alpha1.Workspace{
@@ -86,7 +90,7 @@ func TestObserveAdoptsByName(t *testing.T) {
 	}
 	p := cr.Spec.ForProvider
 	if ptr.Deref(p.DisplayColor, "") != "#6C5BB9" || p.DataResidency == nil ||
-		ptr.Deref(p.DataResidency.WorkspaceGeo, "") != "us" || ptr.Deref(p.DataResidency.DefaultInferenceGeo, "") != "global" ||
+		ptr.Deref(p.DataResidency.WorkspaceGeo, "") != "us" || ptr.Deref(p.DataResidency.DefaultInferenceGeo, "") != global ||
 		len(p.DataResidency.AllowedInferenceGeos) != 1 || p.DataResidency.AllowedInferenceGeos[0] != anthropic.Unrestricted {
 		t.Fatalf("late-initialized spec = %+v, %+v", p, p.DataResidency)
 	}
@@ -161,7 +165,7 @@ func TestCreate(t *testing.T) {
 	cr := newCR(name)
 	cr.Spec.ForProvider.DisplayColor = ptr.To("#112233")
 	cr.Spec.ForProvider.DataResidency = &v1alpha1.DataResidency{
-		AllowedInferenceGeos: []string{"us", "global"}, DefaultInferenceGeo: ptr.To("us"), WorkspaceGeo: ptr.To("us"),
+		AllowedInferenceGeos: []string{"us", global}, DefaultInferenceGeo: ptr.To("us"), WorkspaceGeo: ptr.To("us"),
 	}
 	e := NewExternal(c)
 	if _, err := e.Create(context.Background(), cr); err != nil {
@@ -308,11 +312,35 @@ func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
 
 func TestLateInitializeKeepsDefaultGeoAllowed(t *testing.T) {
 	p := &v1alpha1.WorkspaceParameters{Name: name, DataResidency: &v1alpha1.DataResidency{AllowedInferenceGeos: []string{"us"}}}
-	w := &anthropic.Workspace{Name: name, AllowedInferenceGeos: []string{anthropic.Unrestricted}, DefaultInferenceGeo: "global", WorkspaceGeo: "us"}
+	w := &anthropic.Workspace{Name: name, AllowedInferenceGeos: []string{anthropic.Unrestricted}, DefaultInferenceGeo: global, WorkspaceGeo: "us"}
 	lateInitialize(p, w)
 	// Filling in global would break the CRD's rule that the default is one
 	// of the allowed geos.
 	if dr := p.DataResidency; dr.DefaultInferenceGeo != nil || ptr.Deref(dr.WorkspaceGeo, "") != "us" {
 		t.Fatalf("data residency = %+v, want workspaceGeo filled and no default outside the allowed geos", dr)
+	}
+}
+
+func TestLateInitializeKeepsSpecDefaultAllowed(t *testing.T) {
+	cases := map[string]struct {
+		observed    []string
+		wantAllowed []string
+	}{
+		// Filling in [global] would break the CRD's rule that the spec's
+		// default is one of the allowed geos.
+		"Excluded":     {observed: []string{global}},
+		"Included":     {observed: []string{global, "us"}, wantAllowed: []string{global, "us"}},
+		"Unrestricted": {observed: []string{anthropic.Unrestricted}, wantAllowed: []string{anthropic.Unrestricted}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := &v1alpha1.WorkspaceParameters{Name: name, DataResidency: &v1alpha1.DataResidency{DefaultInferenceGeo: ptr.To("us")}}
+			w := &anthropic.Workspace{Name: name, AllowedInferenceGeos: tc.observed, DefaultInferenceGeo: global, WorkspaceGeo: "us"}
+			lateInitialize(p, w)
+			dr := p.DataResidency
+			if !slices.Equal(dr.AllowedInferenceGeos, tc.wantAllowed) || ptr.Deref(dr.DefaultInferenceGeo, "") != "us" {
+				t.Fatalf("data residency = %+v, want allowed geos %v and the spec's default kept", dr, tc.wantAllowed)
+			}
+		})
 	}
 }
