@@ -20,22 +20,22 @@ through the official SDK, `github.com/anthropics/anthropic-sdk-go/v2`, which sen
 
 ## Repository layout
 
-| Path                                             | Contents                                                                      |
-|--------------------------------------------------|-------------------------------------------------------------------------------|
-| `apis/v1alpha1/*_types.go`                       | the four kinds and the provider config: fields, validation markers, CEL rules |
-| `apis/v1alpha1/zz_generated.*.go`                | **generated** deepcopy, managed-resource methods and reference resolvers      |
-| `package/crds/**`                                | **generated** CRDs                                                            |
-| `apis/validation_test.go`                        | checks `examples/` and the CRD rules against the generated CRDs, offline      |
-| `internal/clients/anthropic`                     | the client: federation settings, token exchange, one method per operation     |
-| `internal/clients/anthropic/anthropictest`       | an in-memory fake of the Admin API and the token endpoint, for tests          |
-| `internal/controller/reconciler`                 | what every controller shares: ClusterProviderConfig → client, adoption, wiring |
-| `internal/controller/{workspace,serviceaccount,federationissuer,federationrule}` | one controller per kind                             |
-| `internal/controller/controllertest`             | connects controller tests to the fake                                         |
-| `internal/controller/config`                     | the `ClusterProviderConfig` usage controller                                  |
-| `cmd/provider`                                   | the provider binary                                                           |
-| `examples/**`                                    | install, provider config and one example per kind (placeholders, no IDs)      |
-| `hack/validate-examples.sh`                      | applies `examples/` to a throwaway cluster with `--dry-run=server` (CI)       |
-| `build/`                                         | the `crossplane/build` submodule: make targets for build, lint, test, xpkg    |
+| Path                                                                             | Contents                                                                       |
+|----------------------------------------------------------------------------------|--------------------------------------------------------------------------------|
+| `apis/v1alpha1/*_types.go`                                                       | the four kinds and the provider config: fields, validation markers, CEL rules  |
+| `apis/v1alpha1/zz_generated.*.go`                                                | **generated** deepcopy, managed-resource methods and reference resolvers       |
+| `package/crds/**`                                                                | **generated** CRDs                                                             |
+| `apis/validation_test.go`                                                        | checks `examples/` and the CRD rules against the generated CRDs, offline       |
+| `internal/clients/anthropic`                                                     | the client: federation settings, token exchange, one method per operation      |
+| `internal/clients/anthropic/anthropictest`                                       | an in-memory fake of the Admin API and the token endpoint, for tests           |
+| `internal/controller/reconciler`                                                 | what every controller shares: ClusterProviderConfig → client, adoption, wiring |
+| `internal/controller/{workspace,serviceaccount,federationissuer,federationrule}` | one controller per kind                                                        |
+| `internal/controller/controllertest`                                             | connects controller tests to the fake                                          |
+| `internal/controller/config`                                                     | the `ClusterProviderConfig` usage controller                                   |
+| `cmd/provider`                                                                   | the provider binary                                                            |
+| `examples/**`                                                                    | install, provider config and one example per kind (placeholders, no IDs)       |
+| `hack/validate-examples.sh`                                                      | applies `examples/` to a throwaway cluster with `--dry-run=server` (CI)        |
+| `build/`                                                                         | the `crossplane/build` submodule: make targets for build, lint, test, xpkg     |
 
 ## Authentication
 
