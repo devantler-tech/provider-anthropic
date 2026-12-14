@@ -57,12 +57,9 @@ func TestObserveAdoptsByName(t *testing.T) {
 	srv, c := controllertest.Client(t)
 	a := srv.AddServiceAccount("ci")
 	cr := newCR("ci")
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !obs.ResourceExists || !obs.ResourceUpToDate || !obs.ResourceLateInitialized || meta.GetExternalName(cr) != a.ID {
-		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), a.ID)
+	obs := controllertest.ObserveAdopted(t, NewExternal(c), cr, a.ID)
+	if !obs.ResourceExists || !obs.ResourceUpToDate {
+		t.Fatalf("Observe() = %+v, want an existing and up-to-date service account", obs)
 	}
 	if ptr.Deref(cr.Spec.ForProvider.OrganizationRole, "") != "developer" {
 		t.Fatalf("organizationRole = %v, want it late-initialized", cr.Spec.ForProvider.OrganizationRole)
@@ -207,13 +204,7 @@ func TestMembershipsRole(t *testing.T) {
 	cr := newCR("ci", w.ID)
 	cr.Spec.ForProvider.WorkspaceRole = ptr.To("workspace_user")
 	meta.SetExternalName(cr, a.ID)
-	e := NewExternal(c)
-	if _, err := e.Observe(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Update(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
+	controllertest.UpdateObserved(t, NewExternal(c), cr)
 	if got := explicit(srv, a.ID); got[w.ID] != "workspace_user" {
 		t.Fatalf("memberships = %v, want %s as workspace_user", got, w.ID)
 	}
@@ -295,13 +286,7 @@ func TestDelete(t *testing.T) {
 	a := srv.AddServiceAccount("ci")
 	cr := newCR("ci")
 	meta.SetExternalName(cr, a.ID)
-	if _, err := NewExternal(c).Delete(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil || obs.ResourceExists {
-		t.Fatalf("Observe() after Delete() = %+v, %v", obs, err)
-	}
+	controllertest.DeleteAndObserveGone(t, NewExternal(c), cr)
 }
 
 func TestDeleteWhileTargeted(t *testing.T) {
@@ -344,13 +329,7 @@ func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
 	a := srv.AddServiceAccount("ci")
 	cr := newCR("ci")
 	controllertest.WithoutLateInitialize(cr)
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != a.ID {
-		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), a.ID)
-	}
+	controllertest.ObserveAdopted(t, NewExternal(c), cr, a.ID)
 	if p := cr.Spec.ForProvider; p.OrganizationRole != nil || p.Description != nil {
 		t.Fatalf("spec = %+v; want it left unset without LateInitialize", p)
 	}

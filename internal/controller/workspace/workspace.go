@@ -63,34 +63,20 @@ type external struct {
 	observed *anthropic.Workspace
 }
 
-func (e *external) lookup() reconciler.Lookup[anthropic.Workspace] {
-	return reconciler.Lookup[anthropic.Workspace]{
-		Kind:     "workspace",
-		Prefix:   anthropic.WorkspaceIDPrefix,
-		Get:      e.client.GetWorkspace,
-		List:     e.client.ListWorkspaces,
-		ID:       func(w *anthropic.Workspace) string { return w.ID },
-		Name:     func(w *anthropic.Workspace) string { return w.Name },
-		Archived: (*anthropic.Workspace).Archived,
-	}
-}
-
 func (e *external) Observe(ctx context.Context, cr *v1alpha1.Workspace) (managed.ExternalObservation, error) {
-	w, adopted, err := reconciler.Find(ctx, cr, cr.Spec.ForProvider.Name, e.lookup())
+	w, adopted, err := reconciler.Find(ctx, cr, cr.Spec.ForProvider.Name, reconciler.WorkspaceLookup(e.client))
 	if err != nil || w == nil {
 		return managed.ExternalObservation{}, err
 	}
 	e.observed = w
 	cr.Status.AtProvider = observation(w)
-	cr.SetConditions(xpv2.Available())
-	obs := managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: true, ResourceLateInitialized: adopted}
+	obs := reconciler.ObserveExisting(cr, adopted)
 	if meta.WasDeleted(cr) {
 		return obs, nil
 	}
 	p := &cr.Spec.ForProvider
 	drifted := drift(*p, w)
-	obs.ResourceUpToDate = len(drifted) == 0
-	obs.Diff = strings.Join(drifted, ", ")
+	reconciler.RecordDrift(&obs, drifted)
 	e.managed = p.DeepCopy()
 	obs.ResourceLateInitialized = (reconciler.LateInitializes(cr) && lateInitialize(p, w)) || adopted
 	return obs, nil
@@ -122,12 +108,7 @@ func (e *external) Update(ctx context.Context, cr *v1alpha1.Workspace) (managed.
 
 // Delete archives the workspace: Anthropic does not delete workspaces.
 func (e *external) Delete(ctx context.Context, cr *v1alpha1.Workspace) (managed.ExternalDelete, error) {
-	cr.SetConditions(xpv2.Deleting())
-	err := e.client.ArchiveWorkspace(ctx, meta.GetExternalName(cr))
-	if anthropic.IsNotFound(err) {
-		return managed.ExternalDelete{}, nil
-	}
-	return managed.ExternalDelete{}, errors.Wrap(err, errArchive)
+	return reconciler.Archive(ctx, cr, e.client.ArchiveWorkspace, errArchive)
 }
 
 func (e *external) Disconnect(context.Context) error { return nil }

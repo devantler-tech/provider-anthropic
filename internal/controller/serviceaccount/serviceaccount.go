@@ -9,7 +9,6 @@ package serviceaccount
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/controller"
@@ -89,8 +88,7 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.ServiceAccount) (ma
 		return managed.ExternalObservation{}, err
 	}
 	e.observed = s
-	cr.SetConditions(xpv2.Available())
-	obs := managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: true, ResourceLateInitialized: adopted}
+	obs := reconciler.ObserveExisting(cr, adopted)
 	if meta.WasDeleted(cr) {
 		cr.Status.AtProvider = observation(s, nil)
 		return obs, nil
@@ -111,8 +109,7 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.ServiceAccount) (ma
 		"workspaceIds":     len(add) == 0 && len(remove) == 0,
 	}
 	drifted := reconciler.Drift(fields)
-	obs.ResourceUpToDate = len(drifted) == 0
-	obs.Diff = strings.Join(drifted, ", ")
+	reconciler.RecordDrift(&obs, drifted)
 	e.managed = p.DeepCopy()
 	filled := false
 	if reconciler.LateInitializes(cr) {
@@ -202,12 +199,7 @@ func (e *external) updateMemberships(ctx context.Context, id string, p v1alpha1.
 // Delete archives the service account. Anthropic refuses while a live
 // federation rule targets it; the error says so and the deletion is retried.
 func (e *external) Delete(ctx context.Context, cr *v1alpha1.ServiceAccount) (managed.ExternalDelete, error) {
-	cr.SetConditions(xpv2.Deleting())
-	err := e.client.ArchiveServiceAccount(ctx, meta.GetExternalName(cr))
-	if anthropic.IsNotFound(err) {
-		return managed.ExternalDelete{}, nil
-	}
-	return managed.ExternalDelete{}, errors.Wrap(err, errArchive)
+	return reconciler.Archive(ctx, cr, e.client.ArchiveServiceAccount, errArchive)
 }
 
 func (e *external) Disconnect(context.Context) error { return nil }

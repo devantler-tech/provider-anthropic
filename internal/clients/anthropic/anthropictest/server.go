@@ -506,19 +506,23 @@ func (s *Server) applyResidency(w http.ResponseWriter, body map[string]json.RawM
 	return true
 }
 
-func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
-	ws, ok := s.Workspaces[r.PathValue("id")]
+func (s *Server) workspaceByID(w http.ResponseWriter, id string) (*Workspace, bool) {
+	ws, ok := s.Workspaces[id]
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found_error", "workspace not found")
-		return
 	}
-	writeJSON(w, http.StatusOK, ws)
+	return ws, ok
+}
+
+func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
+	if ws, ok := s.workspaceByID(w, r.PathValue("id")); ok {
+		writeJSON(w, http.StatusOK, ws)
+	}
 }
 
 func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
-	ws, ok := s.Workspaces[r.PathValue("id")]
+	ws, ok := s.workspaceByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "workspace not found")
 		return
 	}
 	if ws.ArchivedAt != nil {
@@ -540,9 +544,8 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) archiveWorkspace(w http.ResponseWriter, r *http.Request) {
-	ws, ok := s.Workspaces[r.PathValue("id")]
+	ws, ok := s.workspaceByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "workspace not found")
 		return
 	}
 	if ws.ID == DefaultWorkspaceID {
@@ -1006,19 +1009,23 @@ func (s *Server) createRule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rule)
 }
 
-func (s *Server) getRule(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.Rules[r.PathValue("id")]
+func (s *Server) ruleByID(w http.ResponseWriter, id string) (*FederationRule, bool) {
+	rule, ok := s.Rules[id]
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
-		return
 	}
-	writeJSON(w, http.StatusOK, rule)
+	return rule, ok
+}
+
+func (s *Server) getRule(w http.ResponseWriter, r *http.Request) {
+	if rule, ok := s.ruleByID(w, r.PathValue("id")); ok {
+		writeJSON(w, http.StatusOK, rule)
+	}
 }
 
 func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.Rules[r.PathValue("id")]
+	rule, ok := s.ruleByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
 		return
 	}
 	var body map[string]json.RawMessage
@@ -1047,13 +1054,8 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) archiveRule(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.Rules[r.PathValue("id")]
+	rule, ok := s.mutableRuleByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
-		return
-	}
-	if consoleOnly(rule) {
-		writeError(w, http.StatusForbidden, "permission_error", errConsoleOnly)
 		return
 	}
 	if rule.ArchivedAt == nil {
@@ -1065,9 +1067,8 @@ func (s *Server) archiveRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listRuleWorkspaces(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.Rules[r.PathValue("id")]
+	rule, ok := s.ruleByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
 		return
 	}
 	// Only the explicit enablements: a legacy workspace_id or
@@ -1081,9 +1082,8 @@ func (s *Server) listRuleWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addRuleWorkspace(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.Rules[r.PathValue("id")]
+	rule, ok := s.ruleByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
 		return
 	}
 	var body struct {
@@ -1110,13 +1110,8 @@ func (s *Server) addRuleWorkspace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeRuleWorkspace(w http.ResponseWriter, r *http.Request) {
-	rule, ok := s.Rules[r.PathValue("id")]
+	rule, ok := s.mutableRuleByID(w, r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found_error", "rule not found")
-		return
-	}
-	if consoleOnly(rule) {
-		writeError(w, http.StatusForbidden, "permission_error", errConsoleOnly)
 		return
 	}
 	// Disabling is idempotent.
@@ -1126,6 +1121,18 @@ func (s *Server) removeRuleWorkspace(w http.ResponseWriter, r *http.Request) {
 		rule.WorkspaceID = nil
 	}
 	writeJSON(w, http.StatusOK, map[string]string{typeField: "federation_rule_workspace_deleted", "federation_rule_id": rule.ID, "workspace_id": wid})
+}
+
+func (s *Server) mutableRuleByID(w http.ResponseWriter, id string) (*FederationRule, bool) {
+	rule, ok := s.ruleByID(w, id)
+	if !ok {
+		return nil, false
+	}
+	if consoleOnly(rule) {
+		writeError(w, http.StatusForbidden, "permission_error", errConsoleOnly)
+		return nil, false
+	}
+	return rule, true
 }
 
 // --- helpers ---

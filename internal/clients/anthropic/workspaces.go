@@ -67,14 +67,17 @@ func workspaceFrom(w *sdk.Workspace) *Workspace {
 }
 
 // allowedGeos converts allowed inference geos to the SDK's union.
-func allowedGeos(geos []string) (list []sdk.AllowedInferenceGeo, unrestricted bool) {
+func allowedGeos(geos []string) sdk.DataResidencyCreateConfigAllowedInferenceGeosUnionParam {
+	var allowed sdk.DataResidencyCreateConfigAllowedInferenceGeosUnionParam
 	for _, g := range geos {
 		if g == Unrestricted {
-			return nil, true
+			return sdk.DataResidencyCreateConfigAllowedInferenceGeosUnionParam{
+				OfUnrestricted: constant.ValueOf[constant.Unrestricted](),
+			}
 		}
-		list = append(list, sdk.AllowedInferenceGeo(g))
+		allowed.OfGeos = append(allowed.OfGeos, sdk.AllowedInferenceGeo(g))
 	}
-	return list, false
+	return allowed
 }
 
 // GetWorkspace returns the workspace with the given ID, archived or not.
@@ -105,21 +108,13 @@ func (c *Client) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 
 // CreateWorkspace creates a workspace. p.Name is required.
 func (c *Client) CreateWorkspace(ctx context.Context, p WorkspaceParams) (*Workspace, error) {
-	body := sdk.OrganizationWorkspaceNewParams{}
+	body := sdk.OrganizationWorkspaceNewParams{
+		DisplayColor: optionalParam(p.DisplayColor),
+	}
 	if p.Name != nil {
 		body.Name = *p.Name
 	}
-	if p.DisplayColor != nil {
-		body.DisplayColor = sdk.String(*p.DisplayColor)
-	}
-	if p.AllowedInferenceGeos != nil {
-		list, unrestricted := allowedGeos(p.AllowedInferenceGeos)
-		if unrestricted {
-			body.DataResidency.AllowedInferenceGeos.OfUnrestricted = constant.ValueOf[constant.Unrestricted]()
-		} else {
-			body.DataResidency.AllowedInferenceGeos.OfGeos = list
-		}
-	}
+	body.DataResidency.AllowedInferenceGeos = allowedGeos(p.AllowedInferenceGeos)
 	if p.DefaultInferenceGeo != nil {
 		body.DataResidency.DefaultInferenceGeo = sdk.DataResidencyCreateConfigDefaultInferenceGeo(*p.DefaultInferenceGeo)
 	}
@@ -136,21 +131,11 @@ func (c *Client) CreateWorkspace(ctx context.Context, p WorkspaceParams) (*Works
 // UpdateWorkspace changes the set fields of a workspace. p.WorkspaceGeo is
 // ignored.
 func (c *Client) UpdateWorkspace(ctx context.Context, id string, p WorkspaceParams) (*Workspace, error) {
-	body := sdk.OrganizationWorkspaceUpdateParams{}
-	if p.Name != nil {
-		body.Name = sdk.String(*p.Name)
+	body := sdk.OrganizationWorkspaceUpdateParams{
+		Name:         optionalParam(p.Name),
+		DisplayColor: optionalParam(p.DisplayColor),
 	}
-	if p.DisplayColor != nil {
-		body.DisplayColor = sdk.String(*p.DisplayColor)
-	}
-	if p.AllowedInferenceGeos != nil {
-		list, unrestricted := allowedGeos(p.AllowedInferenceGeos)
-		if unrestricted {
-			body.DataResidency.AllowedInferenceGeos.OfUnrestricted = constant.ValueOf[constant.Unrestricted]()
-		} else {
-			body.DataResidency.AllowedInferenceGeos.OfGeos = list
-		}
-	}
+	body.DataResidency.AllowedInferenceGeos = sdk.DataResidencyUpdateConfigAllowedInferenceGeosUnionParam(allowedGeos(p.AllowedInferenceGeos))
 	if p.DefaultInferenceGeo != nil {
 		body.DataResidency.DefaultInferenceGeo = sdk.DataResidencyUpdateConfigDefaultInferenceGeo(*p.DefaultInferenceGeo)
 	}

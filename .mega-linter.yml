@@ -39,3 +39,11 @@ COPYPASTE_JSCPD_ARGUMENTS: '--ignore "**/megalinter-reports/**,**/zz_generated.*
 # (https://github.com/<repo>/.github/workflows/<file>@refs/tags/), which is a
 # cosign certificate identity, not a link.
 SPELL_LYCHEE_FILTER_REGEX_EXCLUDE: (\.github/workflows/.*)
+
+# The bare API origin in the sample manifests identifies the projected token's
+# audience. Check the provider's documentation for that exact audience.
+SPELL_LYCHEE_ARGUMENTS:
+  - "--remap"
+  - >-
+    ^https://api\.anthropic\.com/$
+    https://platform.claude.com/docs/en/manage-claude/wif-providers/kubernetes

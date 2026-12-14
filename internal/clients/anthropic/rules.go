@@ -150,25 +150,17 @@ func (c *Client) ListFederationRules(ctx context.Context) ([]FederationRule, err
 // unless p.AppliesToAllWorkspaces is true.
 func (c *Client) CreateFederationRule(ctx context.Context, p FederationRuleParams) (*FederationRule, error) {
 	body := sdk.OrganizationFederationRuleNewParams{
-		Name:       ptr.Deref(p.Name, ""),
-		IssuerID:   ptr.Deref(p.IssuerID, ""),
-		Target:     sdk.ServiceAccountTargetParam{ServiceAccountID: ptr.Deref(p.ServiceAccountID, "")},
-		OAuthScope: ptr.Deref(p.OAuthScope, ""),
+		Name:                   ptr.Deref(p.Name, ""),
+		IssuerID:               ptr.Deref(p.IssuerID, ""),
+		Target:                 sdk.ServiceAccountTargetParam{ServiceAccountID: ptr.Deref(p.ServiceAccountID, "")},
+		OAuthScope:             ptr.Deref(p.OAuthScope, ""),
+		Description:            optionalParam(p.Description),
+		WorkspaceID:            optionalParam(p.WorkspaceID),
+		AppliesToAllWorkspaces: optionalParam(p.AppliesToAllWorkspaces),
+		TokenLifetimeSeconds:   optionalParam(p.TokenLifetimeSeconds),
 	}
 	if p.Match != nil {
 		body.Match = matchParam(p.Match)
-	}
-	if p.Description != nil {
-		body.Description = sdk.String(*p.Description)
-	}
-	if p.WorkspaceID != nil {
-		body.WorkspaceID = sdk.String(*p.WorkspaceID)
-	}
-	if p.AppliesToAllWorkspaces != nil {
-		body.AppliesToAllWorkspaces = sdk.Bool(*p.AppliesToAllWorkspaces)
-	}
-	if p.TokenLifetimeSeconds != nil {
-		body.TokenLifetimeSeconds = sdk.Int(*p.TokenLifetimeSeconds)
 	}
 	r, err := c.api.Organization.Federation.Rules.New(ctx, body)
 	if err != nil {
@@ -181,30 +173,19 @@ func (c *Client) CreateFederationRule(ctx context.Context, p FederationRuleParam
 // ignored. A set p.Match or p.ServiceAccountID replaces the whole match or
 // target.
 func (c *Client) UpdateFederationRule(ctx context.Context, id string, p FederationRuleParams) (*FederationRule, error) {
-	body := sdk.OrganizationFederationRuleUpdateParams{}
-	if p.Name != nil {
-		body.Name = sdk.String(*p.Name)
-	}
-	if p.Description != nil {
-		body.Description = sdk.String(*p.Description)
+	body := sdk.OrganizationFederationRuleUpdateParams{
+		Name:                   optionalParam(p.Name),
+		Description:            optionalParam(p.Description),
+		OAuthScope:             optionalParam(p.OAuthScope),
+		WorkspaceID:            optionalParam(p.WorkspaceID),
+		AppliesToAllWorkspaces: optionalParam(p.AppliesToAllWorkspaces),
+		TokenLifetimeSeconds:   optionalParam(p.TokenLifetimeSeconds),
 	}
 	if p.Match != nil {
 		body.Match = matchParam(p.Match)
 	}
 	if p.ServiceAccountID != nil {
 		body.Target = sdk.ServiceAccountTargetParam{ServiceAccountID: *p.ServiceAccountID}
-	}
-	if p.OAuthScope != nil {
-		body.OAuthScope = sdk.String(*p.OAuthScope)
-	}
-	if p.WorkspaceID != nil {
-		body.WorkspaceID = sdk.String(*p.WorkspaceID)
-	}
-	if p.AppliesToAllWorkspaces != nil {
-		body.AppliesToAllWorkspaces = sdk.Bool(*p.AppliesToAllWorkspaces)
-	}
-	if p.TokenLifetimeSeconds != nil {
-		body.TokenLifetimeSeconds = sdk.Int(*p.TokenLifetimeSeconds)
 	}
 	r, err := c.api.Organization.Federation.Rules.Update(ctx, id, body)
 	if err != nil {

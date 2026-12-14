@@ -21,6 +21,7 @@ import (
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 
 	"github.com/devantler-tech/provider-anthropic/internal/version"
 )
@@ -40,6 +41,14 @@ const (
 
 // userAgent identifies the provider in Anthropic's access logs.
 func userAgent() string { return "provider-anthropic/" + version.Version }
+
+// optionalParam omits absent fields and preserves explicitly supplied zero values.
+func optionalParam[T comparable](value *T) param.Opt[T] {
+	if value == nil {
+		return param.Opt[T]{}
+	}
+	return sdk.Opt(*value)
+}
 
 // Settings are the provider-wide settings of every client. They come from
 // the provider's command line, never from a Kubernetes object that a user
