@@ -67,6 +67,13 @@ func (f fixture) rule(id string) *anthropictest.FederationRule {
 	return &r
 }
 
+func (f fixture) managedRule(name string) (*anthropictest.FederationRule, *v1alpha1.FederationRule) {
+	rule := f.srv.AddRule(name, f.issuer, f.account, f.workspace)
+	cr := f.cr(name)
+	meta.SetExternalName(cr, rule.ID)
+	return rule, cr
+}
+
 // wantDetails checks the connection details have exactly the four keys.
 func wantDetails(t *testing.T, got managed.ConnectionDetails, ruleID, accountID, workspaceID string) {
 	t.Helper()
@@ -281,21 +288,13 @@ func TestUpdateNarrowsWorkspaces(t *testing.T) {
 
 func TestUpdateFromAllWorkspaces(t *testing.T) {
 	f := newFixture(t)
-	r := f.srv.AddRule("ci", f.issuer, f.account, f.workspace)
+	r, cr := f.managedRule("ci")
 	f.srv.Lock()
 	f.srv.Rules[r.ID].AppliesToAllWorkspaces = true
 	f.srv.Rules[r.ID].WorkspaceIDs = nil
 	f.srv.Rules[r.ID].WorkspaceID = nil
 	f.srv.Unlock()
-	cr := f.cr("ci")
-	meta.SetExternalName(cr, r.ID)
-	e := NewExternal(f.c)
-	if _, err := e.Observe(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Update(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
+	controllertest.UpdateObserved(t, NewExternal(f.c), cr)
 	if got := f.rule(r.ID); got.AppliesToAllWorkspaces || !slices.Equal(got.WorkspaceIDs, []string{f.workspace}) {
 		t.Fatalf("rule after Update() applies to all %v, workspaces %v", got.AppliesToAllWorkspaces, got.WorkspaceIDs)
 	}
@@ -332,17 +331,8 @@ func TestUpdateSendsOnlyChangedFields(t *testing.T) {
 
 func TestUpdateWithoutChange(t *testing.T) {
 	f := newFixture(t)
-	r := f.srv.AddRule("ci", f.issuer, f.account, f.workspace)
-	cr := f.cr("ci")
-	meta.SetExternalName(cr, r.ID)
-	e := NewExternal(f.c)
-	if _, err := e.Observe(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
-	upd, err := e.Update(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r, cr := f.managedRule("ci")
+	upd := controllertest.UpdateObserved(t, NewExternal(f.c), cr)
 	if n := len(f.srv.RequestsTo("POST", "/v1/organizations/federation_rules/")); n != 0 {
 		t.Fatalf("Update() without a change sent %d requests", n)
 	}
@@ -371,9 +361,7 @@ func TestUpdateRefusesIssuerChange(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	f := newFixture(t)
-	r := f.srv.AddRule("ci", f.issuer, f.account, f.workspace)
-	cr := f.cr("ci")
-	meta.SetExternalName(cr, r.ID)
+	r, cr := f.managedRule("ci")
 	if _, err := NewExternal(f.c).Delete(context.Background(), cr); err != nil {
 		t.Fatal(err)
 	}

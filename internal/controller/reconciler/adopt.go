@@ -11,6 +11,7 @@ import (
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/errors"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
@@ -31,6 +32,19 @@ type Lookup[O any] struct {
 	ID       func(*O) string
 	Name     func(*O) string
 	Archived func(*O) bool
+}
+
+// WorkspaceLookup supplies workspace operations to the reconciliation lookup.
+func WorkspaceLookup(c *anthropic.Client) Lookup[anthropic.Workspace] {
+	return Lookup[anthropic.Workspace]{
+		Kind:     "workspace",
+		Prefix:   anthropic.WorkspaceIDPrefix,
+		Get:      c.GetWorkspace,
+		List:     c.ListWorkspaces,
+		ID:       func(w *anthropic.Workspace) string { return w.ID },
+		Name:     func(w *anthropic.Workspace) string { return w.Name },
+		Archived: (*anthropic.Workspace).Archived,
+	}
 }
 
 // Find returns the live object that mg manages, or nil when there is none.
@@ -127,6 +141,32 @@ func Drift(fields map[string]bool) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// ObserveExisting marks a resource available once its live object is found.
+func ObserveExisting(mg resource.Managed, adopted bool) managed.ExternalObservation {
+	mg.SetConditions(xpv2.Available())
+	return managed.ExternalObservation{
+		ResourceExists:          true,
+		ResourceUpToDate:        true,
+		ResourceLateInitialized: adopted,
+	}
+}
+
+// RecordDrift updates the convergence verdict with the differing fields.
+func RecordDrift(observation *managed.ExternalObservation, fields []string) {
+	observation.ResourceUpToDate = len(fields) == 0
+	observation.Diff = strings.Join(fields, ", ")
+}
+
+// Archive treats an already-absent object as successfully deleted.
+func Archive(ctx context.Context, mg resource.Managed, archive func(context.Context, string) error, failure string) (managed.ExternalDelete, error) {
+	mg.SetConditions(xpv2.Deleting())
+	err := archive(ctx, meta.GetExternalName(mg))
+	if anthropic.IsNotFound(err) {
+		return managed.ExternalDelete{}, nil
+	}
+	return managed.ExternalDelete{}, errors.Wrap(err, failure)
 }
 
 // Creates reports whether mg's management policies let the provider create

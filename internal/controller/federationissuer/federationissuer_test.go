@@ -6,7 +6,6 @@ package federationissuer
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -33,24 +32,6 @@ func newCR(name string) *v1alpha1.FederationIssuer {
 	}
 }
 
-func lastBody(t *testing.T, srv *anthropictest.Server, path string) map[string]any {
-	t.Helper()
-	var body string
-	for _, r := range srv.RequestsTo("POST", path) {
-		if r.Path == path {
-			body = r.Body
-		}
-	}
-	if body == "" {
-		t.Fatalf("no POST %s request", path)
-	}
-	out := map[string]any{}
-	if err := json.Unmarshal([]byte(body), &out); err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
 func TestObserveNotFound(t *testing.T) {
 	_, c := controllertest.Client(t)
 	cr := newCR("cluster")
@@ -64,12 +45,9 @@ func TestObserveAdoptsByName(t *testing.T) {
 	srv, c := controllertest.Client(t)
 	i := srv.AddIssuer("cluster", issuerURL)
 	cr := newCR("cluster")
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !obs.ResourceExists || !obs.ResourceUpToDate || !obs.ResourceLateInitialized || meta.GetExternalName(cr) != i.ID {
-		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), i.ID)
+	obs := controllertest.ObserveAdopted(t, NewExternal(c), cr, i.ID)
+	if !obs.ResourceExists || !obs.ResourceUpToDate {
+		t.Fatalf("Observe() = %+v, want an existing and up-to-date federation issuer", obs)
 	}
 	p := cr.Spec.ForProvider
 	if !ptr.Deref(p.CheckJTI, false) || ptr.Deref(p.MaxJWTLifetimeSeconds, 0) != 3600 {
@@ -130,16 +108,13 @@ func TestCreateInline(t *testing.T) {
 	if !strings.HasPrefix(meta.GetExternalName(cr), anthropic.FederationIssuerIDPrefix) {
 		t.Fatalf("external name = %q", meta.GetExternalName(cr))
 	}
-	body := lastBody(t, srv, "/v1/organizations/federation_issuers")
+	body := controllertest.LastPostBody(t, srv, "/v1/organizations/federation_issuers")
 	jwks, _ := body["jwks"].(map[string]any)
 	keys, _ := jwks["keys"].([]any)
 	if body["name"] != "cluster" || body["issuer_url"] != issuerURL || jwks["type"] != "inline" || len(keys) != 1 || body["max_jwt_lifetime_seconds"] != float64(600) {
 		t.Fatalf("create body = %v", body)
 	}
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil || !obs.ResourceExists || !obs.ResourceUpToDate {
-		t.Fatalf("Observe() after Create() = %+v, %v", obs, err)
-	}
+	controllertest.ObserveCurrent(t, NewExternal(c), cr)
 }
 
 func TestCreateRefusesKeyThatIsNotAnObject(t *testing.T) {
@@ -179,7 +154,7 @@ func TestUpdateSendsOnlyChangedFields(t *testing.T) {
 	if _, err := e.Update(context.Background(), cr); err != nil {
 		t.Fatal(err)
 	}
-	body := lastBody(t, srv, "/v1/organizations/federation_issuers/"+i.ID)
+	body := controllertest.LastPostBody(t, srv, "/v1/organizations/federation_issuers/"+i.ID)
 	if len(body) != 1 || body["jwks"] == nil {
 		t.Fatalf("update body = %v, want only the JWKS", body)
 	}
@@ -194,13 +169,7 @@ func TestDelete(t *testing.T) {
 	i := srv.AddIssuer("cluster", issuerURL)
 	cr := newCR("cluster")
 	meta.SetExternalName(cr, i.ID)
-	if _, err := NewExternal(c).Delete(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil || obs.ResourceExists {
-		t.Fatalf("Observe() after Delete() = %+v, %v", obs, err)
-	}
+	controllertest.DeleteAndObserveGone(t, NewExternal(c), cr)
 }
 
 func TestDeleteWhileUsed(t *testing.T) {
@@ -259,13 +228,7 @@ func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
 	i := srv.AddIssuer("cluster", issuerURL)
 	cr := newCR("cluster")
 	controllertest.WithoutLateInitialize(cr)
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != i.ID {
-		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), i.ID)
-	}
+	controllertest.ObserveAdopted(t, NewExternal(c), cr, i.ID)
 	if p := cr.Spec.ForProvider; p.CheckJTI != nil || p.MaxJWTLifetimeSeconds != nil {
 		t.Fatalf("spec = %+v; want it left unset without LateInitialize", p)
 	}

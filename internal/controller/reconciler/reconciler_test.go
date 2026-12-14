@@ -6,8 +6,6 @@ package reconciler
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,6 +24,7 @@ import (
 	"github.com/devantler-tech/provider-anthropic/apis/v1alpha1"
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic/anthropictest"
+	"github.com/devantler-tech/provider-anthropic/internal/controller/controllertest"
 )
 
 const (
@@ -80,19 +79,6 @@ func newScheme(t *testing.T) *runtime.Scheme {
 	return scheme
 }
 
-func newPool(t *testing.T, srv *anthropictest.Server) *anthropic.Pool {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("identity-token"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pool, err := anthropic.NewPool(anthropic.Settings{BaseURL: srv.URL, IdentityTokenFile: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pool
-}
-
 const validSettings = `{"organizationId":"` + anthropictest.OrganizationID + `","federationRuleId":"` + anthropictest.FederationRuleID + `"}`
 
 func TestNewClient(t *testing.T) {
@@ -144,7 +130,7 @@ func TestNewClient(t *testing.T) {
 			srv := anthropictest.New(t)
 			kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(tc.objs...).Build()
 			usage := &tracker{}
-			c, err := NewClient(context.Background(), kube, usage, newPool(t, srv), tc.mg)
+			c, err := NewClient(context.Background(), kube, usage, controllertest.Pool(t, srv), tc.mg)
 			if usage.tracked != tc.wantTrack {
 				t.Errorf("usage tracked %d times, want %d", usage.tracked, tc.wantTrack)
 			}
@@ -176,7 +162,7 @@ func TestConnectRefusesBeforeAnyCall(t *testing.T) {
 	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc("trusted")).Build()
 	usage := &tracker{}
 	called := false
-	conn := &Connector[*v1alpha1.Workspace]{Kube: kube, Usage: usage, Pool: newPool(t, srv), External: func(*anthropic.Client) managedExternal {
+	conn := &Connector[*v1alpha1.Workspace]{Kube: kube, Usage: usage, Pool: controllertest.Pool(t, srv), External: func(*anthropic.Client) managedExternal {
 		called = true
 		return nil
 	}}
@@ -188,18 +174,19 @@ func TestConnectRefusesBeforeAnyCall(t *testing.T) {
 	}
 }
 
-func TestFind(t *testing.T) {
+func workspaceLookup(t *testing.T) (*anthropictest.Server, Lookup[anthropic.Workspace]) {
+	t.Helper()
 	srv := anthropictest.New(t)
 	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc(mrNamespace)).Build()
-	c, err := NewClient(context.Background(), kube, &tracker{}, newPool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
+	c, err := NewClient(context.Background(), kube, &tracker{}, controllertest.Pool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
 	if err != nil {
 		t.Fatal(err)
 	}
-	lookup := Lookup[anthropic.Workspace]{
-		Kind: "workspace", Prefix: anthropic.WorkspaceIDPrefix, Get: c.GetWorkspace, List: c.ListWorkspaces,
-		ID: func(w *anthropic.Workspace) string { return w.ID }, Name: func(w *anthropic.Workspace) string { return w.Name },
-		Archived: (*anthropic.Workspace).Archived,
-	}
+	return srv, WorkspaceLookup(c)
+}
+
+func TestFind(t *testing.T) {
+	srv, lookup := workspaceLookup(t)
 	apps := srv.AddWorkspace("apps")
 	srv.AddWorkspace("twin")
 	srv.AddWorkspace("twin")
@@ -262,17 +249,7 @@ func TestFind(t *testing.T) {
 // before it creates the replacement, so the next Find adopts the replacement
 // by name instead of creating another one.
 func TestFindForgetsGoneID(t *testing.T) {
-	srv := anthropictest.New(t)
-	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc(mrNamespace)).Build()
-	c, err := NewClient(context.Background(), kube, &tracker{}, newPool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lookup := Lookup[anthropic.Workspace]{
-		Kind: "workspace", Prefix: anthropic.WorkspaceIDPrefix, Get: c.GetWorkspace, List: c.ListWorkspaces,
-		ID: func(w *anthropic.Workspace) string { return w.ID }, Name: func(w *anthropic.Workspace) string { return w.Name },
-		Archived: (*anthropic.Workspace).Archived,
-	}
+	srv, lookup := workspaceLookup(t)
 	old := srv.AddWorkspace("apps")
 	srv.Lock()
 	old.ArchivedAt = ptr.To(old.CreatedAt)
@@ -299,17 +276,7 @@ func TestFindForgetsGoneID(t *testing.T) {
 // only switch the resource to another object of the same name, which Update
 // and Delete would then change. The ID stays, and the object stays gone.
 func TestFindKeepsGoneIDWithoutCreate(t *testing.T) {
-	srv := anthropictest.New(t)
-	kube := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(federationSecret("federation", validSettings), cpc(mrNamespace)).Build()
-	c, err := NewClient(context.Background(), kube, &tracker{}, newPool(t, srv), workspace(mrNamespace, v1alpha1.ClusterProviderConfigKind))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lookup := Lookup[anthropic.Workspace]{
-		Kind: "workspace", Prefix: anthropic.WorkspaceIDPrefix, Get: c.GetWorkspace, List: c.ListWorkspaces,
-		ID: func(w *anthropic.Workspace) string { return w.ID }, Name: func(w *anthropic.Workspace) string { return w.Name },
-		Archived: (*anthropic.Workspace).Archived,
-	}
+	srv, lookup := workspaceLookup(t)
 	old := srv.AddWorkspace("apps")
 	srv.Lock()
 	old.ArchivedAt = ptr.To(old.CreatedAt)

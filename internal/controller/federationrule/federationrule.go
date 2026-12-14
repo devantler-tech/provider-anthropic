@@ -10,7 +10,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/controller"
@@ -94,8 +93,7 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.FederationRule) (ma
 	}
 	e.observed = r
 	cr.Status.AtProvider = observation(r)
-	cr.SetConditions(xpv2.Available())
-	obs := managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: true, ResourceLateInitialized: adopted}
+	obs := reconciler.ObserveExisting(cr, adopted)
 	if meta.WasDeleted(cr) {
 		return obs, nil
 	}
@@ -104,8 +102,7 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.FederationRule) (ma
 	}
 	p := &cr.Spec.ForProvider
 	drifted := drift(*p, r)
-	obs.ResourceUpToDate = len(drifted) == 0
-	obs.Diff = strings.Join(drifted, ", ")
+	reconciler.RecordDrift(&obs, drifted)
 	e.managed = p.DeepCopy()
 	filled := false
 	if reconciler.LateInitializes(cr) {
@@ -274,12 +271,7 @@ func (e *external) narrowWorkspaces(ctx context.Context, id, want string, enable
 
 // Delete archives the rule, which also stops it minting tokens anywhere.
 func (e *external) Delete(ctx context.Context, cr *v1alpha1.FederationRule) (managed.ExternalDelete, error) {
-	cr.SetConditions(xpv2.Deleting())
-	err := e.client.ArchiveFederationRule(ctx, meta.GetExternalName(cr))
-	if anthropic.IsNotFound(err) {
-		return managed.ExternalDelete{}, nil
-	}
-	return managed.ExternalDelete{}, errors.Wrap(err, errArchive)
+	return reconciler.Archive(ctx, cr, e.client.ArchiveFederationRule, errArchive)
 }
 
 func (e *external) Disconnect(context.Context) error { return nil }

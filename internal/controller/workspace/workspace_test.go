@@ -6,7 +6,6 @@ package workspace
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/devantler-tech/provider-anthropic/apis/v1alpha1"
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
-	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic/anthropictest"
 	"github.com/devantler-tech/provider-anthropic/internal/controller/controllertest"
 )
 
@@ -33,27 +31,6 @@ func newCR(workspaceName string) *v1alpha1.Workspace {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "anthropic-admin", Name: "example"},
 		Spec:       v1alpha1.WorkspaceSpec{ForProvider: v1alpha1.WorkspaceParameters{Name: workspaceName}},
 	}
-}
-
-// lastBody returns the body of the last request with the method to exactly
-// path.
-func lastBody(t *testing.T, srv *anthropictest.Server, method, path string) map[string]any {
-	t.Helper()
-	var body string
-	found := false
-	for _, r := range srv.RequestsTo(method, path) {
-		if r.Path == path {
-			body, found = r.Body, true
-		}
-	}
-	if !found {
-		t.Fatalf("no %s %s request", method, path)
-	}
-	out := map[string]any{}
-	if err := json.Unmarshal([]byte(body), &out); err != nil {
-		t.Fatal(err)
-	}
-	return out
 }
 
 func TestObserveNotFound(t *testing.T) {
@@ -75,15 +52,9 @@ func TestObserveAdoptsByName(t *testing.T) {
 	srv, c := controllertest.Client(t)
 	w := srv.AddWorkspace(name)
 	cr := newCR(name)
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !obs.ResourceExists || !obs.ResourceUpToDate || !obs.ResourceLateInitialized {
-		t.Fatalf("Observe() = %+v, want an existing, up-to-date, late-initialized workspace", obs)
-	}
-	if got := meta.GetExternalName(cr); got != w.ID {
-		t.Fatalf("external name = %q, want %q", got, w.ID)
+	obs := controllertest.ObserveAdopted(t, NewExternal(c), cr, w.ID)
+	if !obs.ResourceExists || !obs.ResourceUpToDate {
+		t.Fatalf("Observe() = %+v, want an existing and up-to-date workspace", obs)
 	}
 	if cr.Status.AtProvider.ID != w.ID || cr.Status.AtProvider.CreatedAt == nil {
 		t.Fatalf("status.atProvider = %+v", cr.Status.AtProvider)
@@ -175,15 +146,12 @@ func TestCreate(t *testing.T) {
 	if !strings.HasPrefix(id, anthropic.WorkspaceIDPrefix) {
 		t.Fatalf("Create() set external name %q, want a workspace ID", id)
 	}
-	body := lastBody(t, srv, "POST", "/v1/organizations/workspaces")
+	body := controllertest.LastPostBody(t, srv, "/v1/organizations/workspaces")
 	dr, _ := body["data_residency"].(map[string]any)
 	if body["name"] != name || body["display_color"] != "#112233" || dr["workspace_geo"] != "us" || dr["default_inference_geo"] != "us" {
 		t.Fatalf("create body = %v", body)
 	}
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil || !obs.ResourceExists || !obs.ResourceUpToDate {
-		t.Fatalf("Observe() after Create() = %+v, %v", obs, err)
-	}
+	controllertest.ObserveCurrent(t, NewExternal(c), cr)
 }
 
 func TestCreateRefused(t *testing.T) {
@@ -217,7 +185,7 @@ func TestUpdateSendsOnlyManagedFields(t *testing.T) {
 	if _, err := e.Update(context.Background(), cr); err != nil {
 		t.Fatal(err)
 	}
-	body := lastBody(t, srv, "POST", "/v1/organizations/workspaces/"+w.ID)
+	body := controllertest.LastPostBody(t, srv, "/v1/organizations/workspaces/"+w.ID)
 	if _, ok := body["display_color"]; ok || body["name"] != name {
 		t.Fatalf("update body = %v, want only the name", body)
 	}
@@ -296,15 +264,9 @@ func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
 	w := srv.AddWorkspace(name)
 	cr := newCR(name)
 	controllertest.WithoutLateInitialize(cr)
-	obs, err := NewExternal(c).Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Adoption still records the ID, but no field is filled in, so a later
 	// Console change to an unset field is not reverted.
-	if !obs.ResourceLateInitialized || meta.GetExternalName(cr) != w.ID {
-		t.Fatalf("Observe() = %+v, external name %q; want %s adopted", obs, meta.GetExternalName(cr), w.ID)
-	}
+	controllertest.ObserveAdopted(t, NewExternal(c), cr, w.ID)
 	if p := cr.Spec.ForProvider; p.DisplayColor != nil || p.DataResidency != nil {
 		t.Fatalf("spec = %+v, %+v; want it left unset without LateInitialize", p, p.DataResidency)
 	}

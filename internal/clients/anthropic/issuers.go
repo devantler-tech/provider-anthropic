@@ -121,7 +121,10 @@ func (c *Client) ListFederationIssuers(ctx context.Context) ([]FederationIssuer,
 // CreateFederationIssuer creates an issuer. p.Name and p.IssuerURL are
 // required.
 func (c *Client) CreateFederationIssuer(ctx context.Context, p FederationIssuerParams) (*FederationIssuer, error) {
-	body := sdk.OrganizationFederationIssuerNewParams{}
+	body := sdk.OrganizationFederationIssuerNewParams{
+		CheckJTI:              optionalParam(p.CheckJTI),
+		MaxJWTLifetimeSeconds: optionalParam(p.MaxJWTLifetimeSeconds),
+	}
 	if p.Name != nil {
 		body.Name = *p.Name
 	}
@@ -130,12 +133,6 @@ func (c *Client) CreateFederationIssuer(ctx context.Context, p FederationIssuerP
 	}
 	if p.JWKS != nil {
 		body.JWKS.OfDiscovery, body.JWKS.OfExplicitURL, body.JWKS.OfInline = jwksParams(p.JWKS)
-	}
-	if p.CheckJTI != nil {
-		body.CheckJTI = sdk.Bool(*p.CheckJTI)
-	}
-	if p.MaxJWTLifetimeSeconds != nil {
-		body.MaxJWTLifetimeSeconds = sdk.Int(*p.MaxJWTLifetimeSeconds)
 	}
 	i, err := c.api.Organization.Federation.Issuers.New(ctx, body)
 	if err != nil {
@@ -146,21 +143,14 @@ func (c *Client) CreateFederationIssuer(ctx context.Context, p FederationIssuerP
 
 // UpdateFederationIssuer changes the set fields of an issuer.
 func (c *Client) UpdateFederationIssuer(ctx context.Context, id string, p FederationIssuerParams) (*FederationIssuer, error) {
-	body := sdk.OrganizationFederationIssuerUpdateParams{}
-	if p.Name != nil {
-		body.Name = sdk.String(*p.Name)
-	}
-	if p.IssuerURL != nil {
-		body.IssuerURL = sdk.String(*p.IssuerURL)
+	body := sdk.OrganizationFederationIssuerUpdateParams{
+		Name:                  optionalParam(p.Name),
+		IssuerURL:             optionalParam(p.IssuerURL),
+		CheckJTI:              optionalParam(p.CheckJTI),
+		MaxJWTLifetimeSeconds: optionalParam(p.MaxJWTLifetimeSeconds),
 	}
 	if p.JWKS != nil {
 		body.JWKS.OfDiscovery, body.JWKS.OfExplicitURL, body.JWKS.OfInline = jwksParams(p.JWKS)
-	}
-	if p.CheckJTI != nil {
-		body.CheckJTI = sdk.Bool(*p.CheckJTI)
-	}
-	if p.MaxJWTLifetimeSeconds != nil {
-		body.MaxJWTLifetimeSeconds = sdk.Int(*p.MaxJWTLifetimeSeconds)
 	}
 	i, err := c.api.Organization.Federation.Issuers.Update(ctx, id, body)
 	if err != nil {

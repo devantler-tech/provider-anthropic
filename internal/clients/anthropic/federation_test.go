@@ -66,13 +66,19 @@ func testFederation() Federation {
 // newTestClient returns a client of the fake, its clock and its identity.
 func newTestClient(t *testing.T, srv *anthropictest.Server) (*Client, *clock, *identity) {
 	t.Helper()
+	pool, clk, id := newTestPool(t, srv)
+	return pool.Client("default", testFederation()), clk, id
+}
+
+func newTestPool(t *testing.T, srv *anthropictest.Server) (*Pool, *clock, *identity) {
+	t.Helper()
 	clk := newClock()
 	id := newIdentity(t, "identity-token-1")
 	pool, err := NewPool(Settings{BaseURL: srv.URL, IdentityTokenFile: id.path, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pool.Client("default", testFederation()), clk, id
+	return pool, clk, id
 }
 
 func TestParseFederation(t *testing.T) {
@@ -303,16 +309,8 @@ func TestTokenNotReplayedAfter401(t *testing.T) {
 
 func TestTokenSharedIdentityAcrossConfigs(t *testing.T) {
 	srv := anthropictest.New(t)
-	clk := newClock()
-	id := newIdentity(t, "identity-token-1")
-	pool, err := NewPool(Settings{BaseURL: srv.URL, IdentityTokenFile: id.path, Now: clk.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pool := poolWithExchangedIdentity(t, srv)
 	ctx := context.Background()
-	if _, err := pool.Client("a", testFederation()).tokens.Token(ctx); err != nil {
-		t.Fatal(err)
-	}
 	// A second config reads the same identity token, which Anthropic
 	// accepts only once: it waits for the rotation instead of replaying it.
 	other := testFederation()
@@ -327,16 +325,8 @@ func TestTokenSharedIdentityAcrossConfigs(t *testing.T) {
 
 func TestTokenIdentityPerOrganization(t *testing.T) {
 	srv := anthropictest.New(t)
-	clk := newClock()
-	id := newIdentity(t, "identity-token-1")
-	pool, err := NewPool(Settings{BaseURL: srv.URL, IdentityTokenFile: id.path, Now: clk.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pool := poolWithExchangedIdentity(t, srv)
 	ctx := context.Background()
-	if _, err := pool.Client("a", testFederation()).tokens.Token(ctx); err != nil {
-		t.Fatal(err)
-	}
 	// Each organization has its own issuers, so a token one organization
 	// has seen is still new to another.
 	other := testFederation()
@@ -347,6 +337,15 @@ func TestTokenIdentityPerOrganization(t *testing.T) {
 	if len(srv.ExchangesSoFar()) != 2 {
 		t.Fatalf("exchanges = %d, want one per organization", len(srv.ExchangesSoFar()))
 	}
+}
+
+func poolWithExchangedIdentity(t *testing.T, srv *anthropictest.Server) *Pool {
+	t.Helper()
+	pool, _, _ := newTestPool(t, srv)
+	if _, err := pool.Client("a", testFederation()).tokens.Token(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return pool
 }
 
 func TestTokenExchangeRateLimitedMayRetry(t *testing.T) {

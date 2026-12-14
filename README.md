@@ -185,12 +185,12 @@ and an adoption may not be saved, so the provider finds the object by name again
 
 ### What can change
 
-| Kind               | Updated in place                                                                        | Fixed once created (CEL rule or error)                                               |
-|--------------------|-----------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
-| `Workspace`        | name, display colour, allowed and default inference geos                                | `dataResidency.workspaceGeo`                                                         |
-| `ServiceAccount`   | description, organization role (`developer` only from the provider), workspaces          | name                                                                                 |
-| `FederationIssuer` | name, issuer URL, JWKS, `checkJti`, `maxJwtLifetimeSeconds`                             | —                                                                                    |
-| `FederationRule`   | name, description, match, target, scope, token lifetime, workspace or all workspaces    | issuer                                                                               |
+| Kind               | Updated in place                                                                     | Fixed once created (CEL rule or error) |
+|--------------------|--------------------------------------------------------------------------------------|----------------------------------------|
+| `Workspace`        | name, display colour, allowed and default inference geos                             | `dataResidency.workspaceGeo`           |
+| `ServiceAccount`   | description, organization role (`developer` only from the provider), workspaces      | name                                   |
+| `FederationIssuer` | name, issuer URL, JWKS, `checkJti`, `maxJwtLifetimeSeconds`                          | —                                      |
+| `FederationRule`   | name, description, match, target, scope, token lifetime, workspace or all workspaces | issuer                                 |
 
 Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds`, when they list
 at least one workspace, are its explicit workspace memberships, exactly: missing ones are added with
