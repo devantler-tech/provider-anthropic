@@ -12,3 +12,5 @@ cover.out
 # the tree, so its reports must stay out of Git.
 /megalinter-reports
 /.megalinter_github_conf/
+
+# Verify the required full lint scan with a metadata-only change.
