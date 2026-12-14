@@ -45,5 +45,5 @@ SPELL_LYCHEE_FILTER_REGEX_EXCLUDE: (\.github/workflows/.*)
 SPELL_LYCHEE_ARGUMENTS:
   - "--remap"
   - >-
-    ^https://api\.anthropic\.com/$
+    ^https[:]//api[.]anthropic[.]com/$
     https://platform.claude.com/docs/en/manage-claude/wif-providers/kubernetes
