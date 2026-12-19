@@ -22,23 +22,8 @@ env:
   DOCKER_BUILDX_VERSION: "v0.34.1"
 
 jobs:
-  detect-noop:
-    runs-on: ubuntu-24.04
-    outputs:
-      noop: ${{ steps.noop.outputs.should_skip }}
-    steps:
-      - name: Detect No-op Changes
-        id: noop
-        uses: fkirc/skip-duplicate-actions@f75f66ce1886f00957d99748a42c724f4330bdcf # v5.3.1
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          paths_ignore: '["**.md", "**.png", "**.jpg"]'
-          do_not_skip: '["workflow_dispatch", "schedule", "push"]'
-
   lint:
     runs-on: ubuntu-24.04
-    needs: detect-noop
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       - name: Checkout
@@ -103,8 +88,6 @@ jobs:
 
   check-diff:
     runs-on: ubuntu-24.04
-    needs: detect-noop
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       - name: Checkout
@@ -151,8 +134,6 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-24.04
-    needs: detect-noop
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       - name: Checkout
@@ -201,8 +182,6 @@ jobs:
 
   vulnerability-scan:
     runs-on: ubuntu-24.04
-    needs: detect-noop
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       - name: Checkout
@@ -223,8 +202,6 @@ jobs:
 
   local-deploy:
     runs-on: ubuntu-24.04
-    needs: detect-noop
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       - name: Checkout
@@ -267,8 +244,6 @@ jobs:
 
   validate-examples:
     runs-on: ubuntu-24.04
-    needs: detect-noop
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       # This job only reads the checked-out tree and talks to a local cluster, so
@@ -292,12 +267,10 @@ jobs:
   publish-artifacts:
     runs-on: ubuntu-24.04
     needs:
-      - detect-noop
       - lint
       - check-diff
       - unit-tests
       - local-deploy
-    if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
       - name: Setup QEMU
@@ -370,7 +343,6 @@ jobs:
     timeout-minutes: 5
     needs:
       [
-        detect-noop,
         lint,
         validate-renovate-config,
         check-diff,
@@ -386,7 +358,6 @@ jobs:
         with:
           check-workflow-startup: ${{ contains(fromJSON('["pull_request","push","merge_group"]'), github.event_name) }}
           job-results: >-
-            ${{ needs.detect-noop.result }}
             ${{ needs.lint.result }}
             ${{ needs.validate-renovate-config.result }}
             ${{ needs.check-diff.result }}
