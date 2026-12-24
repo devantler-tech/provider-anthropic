@@ -27,10 +27,26 @@ import (
 func Client(t *testing.T) (*anthropictest.Server, *anthropic.Client) {
 	t.Helper()
 	srv := anthropictest.New(t)
+	addOwnRule(srv)
 	return srv, Pool(t, srv).Client("default", anthropic.Federation{
 		OrganizationID:   anthropictest.OrganizationID,
 		FederationRuleID: anthropictest.FederationRuleID,
 	})
+}
+
+// addOwnRule adds the federation rule the test client signs in with, and the
+// admin service account it targets, as every real organization has them.
+func addOwnRule(srv *anthropictest.Server) {
+	account := srv.AddServiceAccount("provider")
+	issuer := srv.AddIssuer("provider", "https://provider.example.com")
+	r := srv.AddRule("provider", issuer.ID, account.ID, anthropictest.DefaultWorkspaceID)
+	srv.Lock()
+	defer srv.Unlock()
+	account.OrganizationRole = anthropic.RoleAdmin
+	own := *srv.Rules[r.ID]
+	own.ID, own.OAuthScope = anthropictest.FederationRuleID, "org:admin"
+	delete(srv.Rules, r.ID)
+	srv.Rules[own.ID] = &own
 }
 
 // Pool builds a client pool for a fake organization with a test identity.

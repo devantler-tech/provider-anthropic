@@ -39,7 +39,8 @@ type ServiceAccountParameters struct {
 	// developer: Anthropic accepts admin only from an interactive credential
 	// (a user OAuth token or a Console session), never from the federated
 	// token the provider uses. An admin service account made in the Console
-	// can still be adopted and managed, as long as its role stays admin.
+	// can still be adopted and managed, as long as its role stays admin,
+	// except the one the provider signs in with, which it refuses to manage.
 	// +kubebuilder:validation:Enum=developer;admin
 	// +optional
 	OrganizationRole *string `json:"organizationRole,omitempty"`
@@ -50,7 +51,9 @@ type ServiceAccountParameters struct {
 	// explicit memberships exactly this set: it adds the missing ones and
 	// removes the others. Unset or empty, memberships are not managed: an
 	// empty list removes none. The implicit membership in the organization's
-	// default workspace is never touched.
+	// default workspace is never removed. It has the role workspace_user: list
+	// the default workspace to give the account another role there. Emptying
+	// the list afterwards leaves that role in place.
 	// +crossplane:generate:reference:type=Workspace
 	// +crossplane:generate:reference:refFieldName=WorkspaceIDRefs
 	// +crossplane:generate:reference:selectorFieldName=WorkspaceIDSelector

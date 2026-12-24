@@ -194,10 +194,19 @@ and an adoption may not be saved, so the provider finds the object by name again
 
 Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds`, when they list
 at least one workspace, are its explicit workspace memberships, exactly: missing ones are added with
-`workspaceRole`, others are removed, and implicit memberships (such as the default workspace's) are
-left alone. Leave `workspaceIds` unset or empty to not manage memberships: an empty list removes
-none. The provider cannot give a service account the `admin` organization role — only the Console
-can — but an admin service account made there can still be adopted and managed.
+`workspaceRole` and others are removed. Leave `workspaceIds` unset or empty to not manage memberships:
+an empty list removes none.
+
+Every service account is an implicit `workspace_user` of the default workspace. List that workspace
+to give the account another role there. Taking it off the list while other workspaces stay listed
+returns the account to `workspace_user`. Emptying the list leaves the last role in place, so set
+`workspaceRole: workspace_user` first to drop it.
+
+The provider cannot give a service account the `admin` organization role — only the Console can — but
+an admin service account made there can still be adopted and managed. The exception is the service
+account the provider itself signs in with: a wrong role there would lock the provider out, so the
+provider refuses it with an error, even for `[Observe]`, and it is managed in the Console. The check
+covers the `ClusterProviderConfig` the resource uses, not the accounts of other configs.
 
 ### Federation rule connection details
 
@@ -214,6 +223,9 @@ retries until the rule is gone.
 To stop managing an object without archiving it, leave `Delete` out of `spec.managementPolicies`,
 for example `[Observe, Create, Update, LateInitialize]`. With `[Observe]` alone the provider only
 reports the object's state in `status.atProvider` and never changes it.
+
+The same setting removes a resource for the service account or federation rule the provider signs in
+with: such a resource reports an error, and its deletion waits until `Delete` is left out.
 
 ## Operate
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -154,16 +155,20 @@ func TestCreateNameTaken(t *testing.T) {
 	}
 }
 
+// workspaceUser is the role of the implicit default-workspace membership.
+const workspaceUser = "workspace_user"
+
 // TestMemberships drives the explicit memberships to exactly the listed
 // workspaces: one is added, one has its role changed, one not listed is
-// removed, and the implicit default membership satisfies its listing.
+// removed, and the default workspace, where the account is only an implicit
+// workspace_user, gets the listed role.
 func TestMemberships(t *testing.T) {
 	srv, c := controllertest.Client(t)
 	a := srv.AddServiceAccount("ci")
 	add, change, stale := srv.AddWorkspace("add"), srv.AddWorkspace("change"), srv.AddWorkspace("stale")
 	srv.Lock()
 	srv.Memberships[a.ID] = []anthropictest.Membership{
-		{ServiceAccountID: a.ID, WorkspaceID: change.ID, WorkspaceRole: "workspace_user"},
+		{ServiceAccountID: a.ID, WorkspaceID: change.ID, WorkspaceRole: workspaceUser},
 		{ServiceAccountID: a.ID, WorkspaceID: stale.ID, WorkspaceRole: defaultWorkspaceRole},
 	}
 	srv.Unlock()
@@ -178,8 +183,12 @@ func TestMemberships(t *testing.T) {
 	if _, err := e.Update(context.Background(), cr); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{add.ID: defaultWorkspaceRole, change.ID: defaultWorkspaceRole}
-	if got := explicit(srv, a.ID); len(got) != len(want) || got[add.ID] != want[add.ID] || got[change.ID] != want[change.ID] {
+	want := map[string]string{
+		add.ID: defaultWorkspaceRole, change.ID: defaultWorkspaceRole,
+		// The implicit membership has the role workspace_user.
+		anthropictest.DefaultWorkspaceID: defaultWorkspaceRole,
+	}
+	if got := explicit(srv, a.ID); !maps.Equal(got, want) {
 		t.Fatalf("memberships after Update() = %v, want %v", got, want)
 	}
 	if n := len(srv.RequestsTo("DELETE", "/v1/organizations/service_accounts/"+a.ID+"/workspaces/"+anthropictest.DefaultWorkspaceID)); n != 0 {
@@ -202,10 +211,10 @@ func TestMembershipsRole(t *testing.T) {
 	a := srv.AddServiceAccount("ci")
 	w := srv.AddWorkspace("apps")
 	cr := newCR("ci", w.ID)
-	cr.Spec.ForProvider.WorkspaceRole = ptr.To("workspace_user")
+	cr.Spec.ForProvider.WorkspaceRole = ptr.To(workspaceUser)
 	meta.SetExternalName(cr, a.ID)
 	controllertest.UpdateObserved(t, NewExternal(c), cr)
-	if got := explicit(srv, a.ID); got[w.ID] != "workspace_user" {
+	if got := explicit(srv, a.ID); got[w.ID] != workspaceUser {
 		t.Fatalf("memberships = %v, want %s as workspace_user", got, w.ID)
 	}
 }
@@ -220,7 +229,7 @@ func TestMembershipsUnmanagedWithoutWorkspaceIDs(t *testing.T) {
 			a := srv.AddServiceAccount("ci")
 			w := srv.AddWorkspace("apps")
 			srv.Lock()
-			srv.Memberships[a.ID] = []anthropictest.Membership{{ServiceAccountID: a.ID, WorkspaceID: w.ID, WorkspaceRole: "workspace_user"}}
+			srv.Memberships[a.ID] = []anthropictest.Membership{{ServiceAccountID: a.ID, WorkspaceID: w.ID, WorkspaceRole: workspaceUser}}
 			srv.Unlock()
 			cr := newCR("ci")
 			cr.Spec.ForProvider.WorkspaceIDs = ids
@@ -313,7 +322,7 @@ func TestDeleteGone(t *testing.T) {
 
 func TestMembershipChanges(t *testing.T) {
 	observed := []anthropic.Membership{
-		{WorkspaceID: "wrkspc_default", WorkspaceRole: "workspace_user", Implicit: true},
+		{WorkspaceID: "wrkspc_default", WorkspaceRole: workspaceUser, Implicit: true},
 		{WorkspaceID: "wrkspc_a", WorkspaceRole: defaultWorkspaceRole},
 		{WorkspaceID: "wrkspc_b", WorkspaceRole: defaultWorkspaceRole},
 	}
@@ -332,5 +341,68 @@ func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
 	controllertest.ObserveAdopted(t, NewExternal(c), cr, a.ID)
 	if p := cr.Spec.ForProvider; p.OrganizationRole != nil || p.Description != nil {
 		t.Fatalf("spec = %+v; want it left unset without LateInitialize", p)
+	}
+}
+
+// TestObserveRefusesOwnServiceAccount leaves the service account the provider
+// signs in with alone, however a resource reaches it: a changed role or a
+// removed membership would lock the provider out.
+func TestObserveRefusesOwnServiceAccount(t *testing.T) {
+	for name, tc := range map[string]struct{ byID, deleted bool }{
+		"ByName":  {},
+		"ByID":    {byID: true},
+		"Deleted": {byID: true, deleted: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, c := controllertest.Client(t)
+			srv.Lock()
+			own := srv.ServiceAccounts[srv.Rules[anthropictest.FederationRuleID].Target.ServiceAccountID]
+			srv.Unlock()
+			cr := newCR(own.Name, "wrkspc_elsewhere")
+			cr.Spec.ForProvider.OrganizationRole = ptr.To("developer")
+			if tc.byID {
+				meta.SetExternalName(cr, own.ID)
+			}
+			if tc.deleted {
+				cr.SetDeletionTimestamp(ptr.To(metav1.Now()))
+			}
+			if _, err := NewExternal(c).Observe(context.Background(), cr); err == nil || !strings.Contains(err.Error(), "signs in with") {
+				t.Fatalf("Observe() error = %v, want the provider's own service account refused", err)
+			}
+			if n := len(srv.RequestsTo("POST", "/v1/organizations/service_accounts")); n != 0 {
+				t.Fatalf("Observe() of the provider's own service account wrote %d times", n)
+			}
+		})
+	}
+}
+
+// TestObserveNeedsOwnRule fails when the provider cannot tell which service
+// account is its own, instead of managing one that might be.
+func TestObserveNeedsOwnRule(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	a := srv.AddServiceAccount("ci")
+	srv.Fail("GET", "/v1/organizations/federation_rules/"+anthropictest.FederationRuleID, 500, "api_error")
+	cr := newCR("ci")
+	meta.SetExternalName(cr, a.ID)
+	if obs, err := NewExternal(c).Observe(context.Background(), cr); err == nil {
+		t.Fatalf("Observe() = %+v, want an error while the provider's own rule cannot be read", obs)
+	}
+}
+
+// TestMembershipChangesImplicitRole accepts the implicit membership in the
+// default workspace only when it has the role the spec asks for.
+func TestMembershipChangesImplicitRole(t *testing.T) {
+	observed := []anthropic.Membership{{WorkspaceID: "wrkspc_default", WorkspaceRole: workspaceUser, Implicit: true}}
+	for role, want := range map[string][]string{
+		workspaceUser:         nil,
+		"workspace_developer": {"wrkspc_default"},
+	} {
+		t.Run(role, func(t *testing.T) {
+			p := v1alpha1.ServiceAccountParameters{WorkspaceIDs: []string{"wrkspc_default"}, WorkspaceRole: ptr.To(role)}
+			add, remove := membershipChanges(p, observed)
+			if !slices.Equal(add, want) || len(remove) != 0 {
+				t.Fatalf("membershipChanges() = %v, %v; want %v and nothing removed", add, remove, want)
+			}
+		})
 	}
 }
