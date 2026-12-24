@@ -29,6 +29,8 @@ import (
 const defaultWorkspaceRole = "workspace_developer"
 
 const (
+	errOwnRule     = "cannot read the federation rule the provider signs in with, which tells which service account is its own"
+	errOwn         = "service account %s is the one the provider signs in with, so it is managed in the Console"
 	errMemberships = "cannot list the workspace memberships of the Anthropic service account"
 	errCreate      = "cannot create Anthropic service account"
 	errUpdate      = "cannot update Anthropic service account"
@@ -83,7 +85,7 @@ func (e *external) lookup() reconciler.Lookup[anthropic.ServiceAccount] {
 }
 
 func (e *external) Observe(ctx context.Context, cr *v1alpha1.ServiceAccount) (managed.ExternalObservation, error) {
-	s, adopted, err := reconciler.Find(ctx, cr, cr.Spec.ForProvider.Name, e.lookup())
+	s, adopted, err := e.find(ctx, cr)
 	if err != nil || s == nil {
 		return managed.ExternalObservation{}, err
 	}
@@ -120,6 +122,26 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.ServiceAccount) (ma
 	}
 	obs.ResourceLateInitialized = filled || adopted
 	return obs, nil
+}
+
+// find returns the service account of cr, and whether it was adopted by name. It
+// refuses the one the provider signs in with: changing its role or its
+// workspaces, or archiving it, would lock the provider out of the organization.
+// The provider's own rule is read every time, because the Console can point it at
+// another service account.
+func (e *external) find(ctx context.Context, cr *v1alpha1.ServiceAccount) (*anthropic.ServiceAccount, bool, error) {
+	s, adopted, err := reconciler.Find(ctx, cr, cr.Spec.ForProvider.Name, e.lookup())
+	if err != nil || s == nil {
+		return nil, false, err
+	}
+	own, err := e.client.GetFederationRule(ctx, e.client.FederationRuleID())
+	if err != nil {
+		return nil, false, errors.Wrap(err, errOwnRule)
+	}
+	if own.ServiceAccountID == s.ID {
+		return nil, false, errors.Errorf(errOwn, s.ID)
+	}
+	return s, adopted, nil
 }
 
 // Create creates the service account. Its workspace memberships follow in
@@ -208,7 +230,8 @@ func (e *external) Disconnect(context.Context) error { return nil }
 // to change its role in, and the explicit memberships to remove, so that its
 // explicit memberships are exactly spec.forProvider.workspaceIds. Without
 // workspaceIds the memberships are not managed. An implicit membership is
-// never removed, and satisfies a workspace that the spec lists.
+// never removed, and satisfies a workspace that the spec lists only when it has
+// the role the spec asks for.
 func membershipChanges(p v1alpha1.ServiceAccountParameters, observed []anthropic.Membership) (add, remove []string) {
 	if len(p.WorkspaceIDs) == 0 {
 		return nil, nil
@@ -216,7 +239,7 @@ func membershipChanges(p v1alpha1.ServiceAccountParameters, observed []anthropic
 	role := ptr.Deref(p.WorkspaceRole, defaultWorkspaceRole)
 	for _, ws := range p.WorkspaceIDs {
 		i := slices.IndexFunc(observed, func(m anthropic.Membership) bool { return m.WorkspaceID == ws })
-		if i < 0 || (!observed[i].Implicit && observed[i].WorkspaceRole != role) {
+		if i < 0 || observed[i].WorkspaceRole != role {
 			add = append(add, ws)
 		}
 	}
