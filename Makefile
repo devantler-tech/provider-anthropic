@@ -124,8 +124,9 @@ dev-clean: $(KIND) $(KUBECTL)
 # Crossplane runs.
 #
 # A Deployment is Available as soon as its pod starts, even when the provider
-# exits at once. So local-deploy then waits until the pod is Ready, gives a
-# crash time to show, and requires the pod still Ready with no restart.
+# exits at once. So local-deploy then waits until the pod is Ready, watches that
+# same pod for 30 seconds, and fails when it stops being Ready, restarts or is
+# replaced. The wait must time out: any other end means nothing was watched.
 PROVIDER_POD := -n crossplane-system pod -l pkg.crossplane.io/provider=$(PROJECT_NAME)
 
 local-deploy: build controlplane.up
@@ -134,11 +135,13 @@ local-deploy: build controlplane.up
 	@$(KUBECTL) wait provider.pkg $(PROJECT_NAME) --for condition=Healthy --timeout 5m
 	@$(KUBECTL) -n crossplane-system wait --for=condition=Available deployment --all --timeout=5m
 	@$(KUBECTL) wait $(PROVIDER_POD) --for=condition=Ready --timeout=5m
-	@sleep 30
-	@$(KUBECTL) wait $(PROVIDER_POD) --for=condition=Ready --timeout=10s
-	@restarts="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}')"; \
-		if [ -z "$$restarts" ] || echo "$$restarts" | grep -q '[1-9]'; then $(ERR) the provider restarted: "$$restarts"; false; fi
-	@echo "the provider stayed up with no restart"
+	@pod="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='{.items[0].metadata.name}')"; \
+		watched="$$($(KUBECTL) -n crossplane-system wait pod "$$pod" --for=condition=Ready=False --timeout=30s 2>&1)"; \
+		if ! echo "$$watched" | grep -q 'timed out'; then $(ERR) the provider pod did not stay Ready: "$$watched"; exit 1; fi; \
+		state="$$($(KUBECTL) -n crossplane-system get pod "$$pod" \
+			-o jsonpath='{.status.conditions[?(@.type=="Ready")].status} {.status.containerStatuses[*].restartCount}')"; \
+		if [ "$$state" != "True 0" ]; then $(ERR) the provider pod is not Ready with no restart: "$$state"; exit 1; fi; \
+		echo "the provider pod $$pod stayed Ready for 30 seconds with no restart"
 	@$(OK) running locally built provider
 
 # Validate every example manifest against the generated CRDs. Needs kubectl and
