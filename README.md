@@ -22,6 +22,25 @@ tokens.
 
 All four are namespaced, in the API group `anthropic.m.crossplane.io/v1alpha1`.
 
+This creates a workspace that keeps inference in the US, or adopts the one already named `apps`:
+
+```yaml
+apiVersion: anthropic.m.crossplane.io/v1alpha1
+kind: Workspace
+metadata:
+  name: apps
+  namespace: anthropic-admin
+spec:
+  forProvider:
+    name: apps
+    dataResidency:
+      allowedInferenceGeos:
+        - us
+      defaultInferenceGeo: us
+```
+
+Deleting this resource archives the workspace; [Deleting](#deleting) says how to keep it.
+
 ## Install
 
 You need a Kubernetes cluster with Crossplane v2 installed. Apply
