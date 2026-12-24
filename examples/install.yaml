@@ -1,5 +1,5 @@
 ---
-# Installs the provider. Replace the tag with a released version.
+# Installs the provider. Renovate proposes each new release once a week.
 #
 # The provider authenticates to Anthropic with its own pod's identity: the
 # DeploymentRuntimeConfig below projects a Kubernetes service account token
@@ -13,7 +13,7 @@ kind: Provider
 metadata:
   name: provider-anthropic
 spec:
-  package: ghcr.io/devantler-tech/provider-anthropic:v0.1.0
+  package: ghcr.io/devantler-tech/provider-anthropic:v1.0.3
   runtimeConfigRef:
     name: provider-anthropic
 ---
