@@ -122,11 +122,23 @@ dev-clean: $(KIND) $(KUBECTL)
 # and wait until the provider is healthy and running. The package is installed
 # by a sub-make so that make -j cannot start it before the package is built and
 # Crossplane runs.
+#
+# A Deployment is Available as soon as its pod starts, even when the provider
+# exits at once. So local-deploy then waits until the pod is Ready, gives a
+# crash time to show, and requires the pod still Ready with no restart.
+PROVIDER_POD := -n crossplane-system pod -l pkg.crossplane.io/provider=$(PROJECT_NAME)
+
 local-deploy: build controlplane.up
 	@$(MAKE) local.xpkg.deploy.provider.$(PROJECT_NAME)
 	@$(INFO) running locally built provider
 	@$(KUBECTL) wait provider.pkg $(PROJECT_NAME) --for condition=Healthy --timeout 5m
 	@$(KUBECTL) -n crossplane-system wait --for=condition=Available deployment --all --timeout=5m
+	@$(KUBECTL) wait $(PROVIDER_POD) --for=condition=Ready --timeout=5m
+	@sleep 30
+	@$(KUBECTL) wait $(PROVIDER_POD) --for=condition=Ready --timeout=10s
+	@restarts="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}')"; \
+		if [ -z "$$restarts" ] || echo "$$restarts" | grep -q '[1-9]'; then $(ERR) the provider restarted: "$$restarts"; false; fi
+	@echo "the provider stayed up with no restart"
 	@$(OK) running locally built provider
 
 # Validate every example manifest against the generated CRDs. Needs kubectl and
