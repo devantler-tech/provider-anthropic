@@ -110,6 +110,14 @@
   "vulnerabilityAlerts": {"enabled": true},
   "packageRules": [
     {
+      // The base image has no release date, so the seven-day wait would hold its
+      // updates forever. Its pull requests are never merged automatically.
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["gcr.io/distroless/static"],
+      "minimumReleaseAge": "0 days",
+      "automerge": false
+    },
+    {
       // We need to ignore k8s.io/client-go older versions as they switched to
       // semantic version and old tags are still available in the repo.
       "matchDatasources": ["go"],
@@ -134,6 +142,9 @@
     {
       // We want dedicated PRs for each bump to non-kubernetes Go dependencies, but
       // only if there are known vulnerabilities in the current version.
+      // Only go.mod: the govulncheck version in the workflows is a go
+      // datasource too, and must keep its updates.
+      "matchManagers": ["gomod"],
       "matchDatasources": ["go"],
       "matchPackageNames": ["!k8s.io{/,}**", "!sigs.k8s.io{/,}**"],
       "enabled": false,
@@ -143,6 +154,7 @@
       // We want a single PR for all minor and patch bumps to non-kubernetes Go
       // dependencies, but only if there are known vulnerabilities in the current
       // version.
+      "matchManagers": ["gomod"],
       "matchDatasources": ["go"],
       "matchPackageNames": ["!k8s.io{/,}**", "!sigs.k8s.io{/,}**"],
       "enabled": false,
