@@ -128,8 +128,9 @@ dev-clean: $(KIND) $(KUBECTL)
 # two snapshots of it, 30 seconds apart. They must be equal and show one pod,
 # Ready, with no restart in any container. The time of the last Ready change is
 # part of the snapshot, so a pod that stopped being Ready and recovered fails.
-# Before that, the pod must take the leader lease: without it, it is Ready but
+# In between, the pod must take the leader lease: without it, it is Ready but
 # idle. A new pod can wait 60 seconds for the lease of an old one to run out.
+# The first snapshot comes before that wait, so both are about the same pod.
 PROVIDER_POD := -n crossplane-system pod -l pkg.crossplane.io/provider=$(PROJECT_NAME)
 PROVIDER_POD_STATE := {range .items[*]}{.metadata.uid} {range .status.conditions[?(@.type=="Ready")]}{.status} {.lastTransitionTime}{end} restarts: {.status.containerStatuses[*].restartCount}{"\n"}{end}
 
@@ -139,19 +140,20 @@ local-deploy: build controlplane.up
 	@$(KUBECTL) wait provider.pkg $(PROJECT_NAME) --for condition=Healthy --timeout 5m
 	@$(KUBECTL) -n crossplane-system wait --for=condition=Available deployment --all --timeout=5m
 	@$(KUBECTL) wait $(PROVIDER_POD) --for=condition=Ready --timeout=5m
-	@for i in $$(seq 20); do \
-		holder="$$($(KUBECTL) -n crossplane-system get lease crossplane-leader-election-$(PROJECT_NAME) -o jsonpath='{.spec.holderIdentity}')"; \
-		pod="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='{.items[0].metadata.name}')"; \
-		if [ -n "$$pod" ] && [ "$${holder%_*}" = "$$pod" ]; then echo "the provider pod holds the leader lease, so its controllers run"; exit 0; fi; \
-		sleep 5; \
-	done; $(ERR) the provider pod did not take the leader lease. Holder: "$$holder"; exit 1
-	@before="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='$(PROVIDER_POD_STATE)')" && sleep 30 && \
+	@before="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='$(PROVIDER_POD_STATE)')" && \
+		pod="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='{.items[0].metadata.name}')" || { $(ERR) cannot read the provider pod; exit 1; }; \
+		for i in $$(seq 21); do \
+			holder="$$($(KUBECTL) -n crossplane-system get lease crossplane-leader-election-$(PROJECT_NAME) -o jsonpath='{.spec.holderIdentity}')"; \
+			[ "$${holder%_*}" = "$$pod" ] && break; sleep 5; \
+		done; \
+		if [ -z "$$pod" ] || [ "$${holder%_*}" != "$$pod" ]; then $(ERR) the provider pod did not take the leader lease. Holder: "$$holder"; exit 1; fi; \
+		sleep 30; \
 		after="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='$(PROVIDER_POD_STATE)')" || { $(ERR) cannot read the provider pod; exit 1; }; \
 		if [ "$$before" != "$$after" ] || [ "$$(echo "$$after" | wc -l)" -ne 1 ] || \
 			! echo "$$after" | grep -Eqx '[^ ]+ True [^ ]+ restarts: 0( 0)*'; then \
 			$(ERR) the provider pod did not stay up. Before: "$$before" After: "$$after"; exit 1; \
 		fi; \
-		echo "the provider pod stayed Ready for 30 seconds with no restart"
+		echo "the provider pod held the leader lease and stayed Ready for 30 seconds with no restart"
 	@$(OK) running locally built provider
 
 # Validate every example manifest against the generated CRDs. Needs kubectl and
