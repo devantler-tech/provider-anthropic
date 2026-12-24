@@ -103,7 +103,7 @@ build.init: $(CROSSPLANE_CLI)
 run: go.build
 	@$(INFO) Running Crossplane locally out-of-cluster . . .
 	@# To see other arguments that can be provided, run the command with --help instead
-	$(GO_OUT_DIR)/provider --debug
+	$(GO_OUT_DIR)/provider --debug --no-leader-election
 
 dev: $(KIND) $(KUBECTL)
 	@$(INFO) Creating kind cluster
@@ -112,7 +112,7 @@ dev: $(KIND) $(KUBECTL)
 	@$(INFO) Installing Anthropic provider CRDs
 	@$(KUBECTL) apply -R -f package/crds
 	@$(INFO) Starting Anthropic provider controllers
-	@$(GO) run cmd/provider/main.go --debug
+	@$(GO) run cmd/provider/main.go --debug --no-leader-election
 
 dev-clean: $(KIND) $(KUBECTL)
 	@$(INFO) Deleting kind cluster

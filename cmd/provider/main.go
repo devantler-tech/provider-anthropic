@@ -47,7 +47,7 @@ func main() {
 	var (
 		app            = kingpin.New(filepath.Base(os.Args[0]), "Anthropic organization management for Crossplane.").DefaultEnvars()
 		debug          = app.Flag("debug", "Run with debug logging.").Short('d').Bool()
-		leaderElection = app.Flag("leader-election", "Use leader election for the controller manager.").Short('l').Default("false").Envar("LEADER_ELECTION").Bool()
+		leaderElection = app.Flag("leader-election", "Use leader election, so that only one provider pod works at a time, even during a rollout. Turn it off only to run the provider outside a cluster.").Short('l').Default("true").Envar("LEADER_ELECTION").Bool()
 
 		syncInterval = app.Flag("sync", "How often the informer caches are resynced. This does not check resources for drift; --poll does.").Short('s').Default("1h").Duration()
 		// Observing a resource costs one to three Admin API requests.
@@ -60,7 +60,7 @@ func main() {
 		enableChangeLogs         = app.Flag("enable-changelogs", "Enable support for capturing change logs during reconciliation.").Default("false").Envar("ENABLE_CHANGE_LOGS").Bool()
 		changelogsSocketPath     = app.Flag("changelogs-socket-path", "Path for changelogs socket (if enabled)").Default("/var/run/changelogs/changelogs.sock").Envar("CHANGELOGS_SOCKET_PATH").String()
 
-		enableSecretCache = app.Flag("enable-secret-cache", "Enable caching of Secret objects. When true, Secrets are served from the informer cache instead of direct API calls. This reduces API server load but increases memory usage.").Default("true").Envar("ENABLE_SECRET_CACHE").Bool()
+		enableSecretCache = app.Flag("enable-secret-cache", "Cache Secret objects. Off by default: the provider then reads only the Secrets its resources name, with direct API calls. When on, an informer caches every Secret the provider may list and watch, which keeps unrelated Secrets in its memory.").Default("false").Envar("ENABLE_SECRET_CACHE").Bool()
 
 		// Where the provider reads its own identity token, and where it sends
 		// it. Neither can come from an environment variable or a Kubernetes
@@ -132,6 +132,9 @@ func main() {
 		LeaderElectionResourceLock: resourcelock.LeasesResourceLock,
 		LeaseDuration:              func() *time.Duration { d := 60 * time.Second; return &d }(),
 		RenewDeadline:              func() *time.Duration { d := 50 * time.Second; return &d }(),
+		// A stopping pod gives up the lease at once, so that a rollout does not
+		// wait out the lease. The process exits as soon as the manager stops.
+		LeaderElectionReleaseOnCancel: true,
 	})
 	kingpin.FatalIfError(err, "Cannot create controller manager")
 
