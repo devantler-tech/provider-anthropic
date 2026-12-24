@@ -1,5 +1,5 @@
 ---
-# Installs the provider. Renovate keeps the version at the latest release.
+# Installs the provider. Renovate proposes each new release once a week.
 #
 # The provider authenticates to Anthropic with its own pod's identity: the
 # DeploymentRuntimeConfig below projects a Kubernetes service account token
