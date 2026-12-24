@@ -36,7 +36,7 @@ GOLANGCILINT_VERSION = 2.16.0
 # ====================================================================================
 # Setup Kubernetes tools
 
-KIND_VERSION = v0.31.0
+KIND_VERSION = v0.33.0
 # For local-deploy, which installs the built package into Crossplane on kind.
 CROSSPLANE_VERSION = 2.5.0
 
