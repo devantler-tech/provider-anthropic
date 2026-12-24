@@ -103,7 +103,7 @@ build.init: $(CROSSPLANE_CLI)
 run: go.build
 	@$(INFO) Running Crossplane locally out-of-cluster . . .
 	@# To see other arguments that can be provided, run the command with --help instead
-	$(GO_OUT_DIR)/provider --debug
+	$(GO_OUT_DIR)/provider --debug --no-leader-election
 
 dev: $(KIND) $(KUBECTL)
 	@$(INFO) Creating kind cluster
@@ -112,7 +112,7 @@ dev: $(KIND) $(KUBECTL)
 	@$(INFO) Installing Anthropic provider CRDs
 	@$(KUBECTL) apply -R -f package/crds
 	@$(INFO) Starting Anthropic provider controllers
-	@$(GO) run cmd/provider/main.go --debug
+	@$(GO) run cmd/provider/main.go --debug --no-leader-election
 
 dev-clean: $(KIND) $(KUBECTL)
 	@$(INFO) Deleting kind cluster
@@ -122,11 +122,28 @@ dev-clean: $(KIND) $(KUBECTL)
 # and wait until the provider is healthy and running. The package is installed
 # by a sub-make so that make -j cannot start it before the package is built and
 # Crossplane runs.
+#
+# A Deployment is Available as soon as its pod starts, even when the provider
+# exits at once. So local-deploy then waits until the pod is Ready and compares
+# two snapshots of it, 30 seconds apart. They must be equal and show one pod,
+# Ready, with no restart in any container. The time of the last Ready change is
+# part of the snapshot, so a pod that stopped being Ready and recovered fails.
+PROVIDER_POD := -n crossplane-system pod -l pkg.crossplane.io/provider=$(PROJECT_NAME)
+PROVIDER_POD_STATE := {range .items[*]}{.metadata.uid} {range .status.conditions[?(@.type=="Ready")]}{.status} {.lastTransitionTime}{end} restarts: {.status.containerStatuses[*].restartCount}{"\n"}{end}
+
 local-deploy: build controlplane.up
 	@$(MAKE) local.xpkg.deploy.provider.$(PROJECT_NAME)
 	@$(INFO) running locally built provider
 	@$(KUBECTL) wait provider.pkg $(PROJECT_NAME) --for condition=Healthy --timeout 5m
 	@$(KUBECTL) -n crossplane-system wait --for=condition=Available deployment --all --timeout=5m
+	@$(KUBECTL) wait $(PROVIDER_POD) --for=condition=Ready --timeout=5m
+	@before="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='$(PROVIDER_POD_STATE)')" && sleep 30 && \
+		after="$$($(KUBECTL) get $(PROVIDER_POD) -o jsonpath='$(PROVIDER_POD_STATE)')" || { $(ERR) cannot read the provider pod; exit 1; }; \
+		if [ "$$before" != "$$after" ] || [ "$$(echo "$$after" | wc -l)" -ne 1 ] || \
+			! echo "$$after" | grep -Eqx '[^ ]+ True [^ ]+ restarts: 0( 0)*'; then \
+			$(ERR) the provider pod did not stay up. Before: "$$before" After: "$$after"; exit 1; \
+		fi; \
+		echo "the provider pod stayed Ready for 30 seconds with no restart"
 	@$(OK) running locally built provider
 
 # Validate every example manifest against the generated CRDs. Needs kubectl and
