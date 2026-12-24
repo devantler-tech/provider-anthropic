@@ -52,7 +52,8 @@ type ServiceAccountParameters struct {
 	// removes the others. Unset or empty, memberships are not managed: an
 	// empty list removes none. The implicit membership in the organization's
 	// default workspace is never removed. It has the role workspace_user: list
-	// the default workspace to give the account another role there.
+	// the default workspace to give the account another role there. Emptying
+	// the list afterwards leaves that role in place.
 	// +crossplane:generate:reference:type=Workspace
 	// +crossplane:generate:reference:refFieldName=WorkspaceIDRefs
 	// +crossplane:generate:reference:selectorFieldName=WorkspaceIDSelector

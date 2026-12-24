@@ -348,7 +348,11 @@ func TestObserveWithoutLateInitializeKeepsSpec(t *testing.T) {
 // signs in with alone, however a resource reaches it: a changed role or a
 // removed membership would lock the provider out.
 func TestObserveRefusesOwnServiceAccount(t *testing.T) {
-	for name, byID := range map[string]bool{"ByName": false, "ByID": true} {
+	for name, tc := range map[string]struct{ byID, deleted bool }{
+		"ByName":  {},
+		"ByID":    {byID: true},
+		"Deleted": {byID: true, deleted: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			srv, c := controllertest.Client(t)
 			srv.Lock()
@@ -356,8 +360,11 @@ func TestObserveRefusesOwnServiceAccount(t *testing.T) {
 			srv.Unlock()
 			cr := newCR(own.Name, "wrkspc_elsewhere")
 			cr.Spec.ForProvider.OrganizationRole = ptr.To("developer")
-			if byID {
+			if tc.byID {
 				meta.SetExternalName(cr, own.ID)
+			}
+			if tc.deleted {
+				cr.SetDeletionTimestamp(ptr.To(metav1.Now()))
 			}
 			if _, err := NewExternal(c).Observe(context.Background(), cr); err == nil || !strings.Contains(err.Error(), "signs in with") {
 				t.Fatalf("Observe() error = %v, want the provider's own service account refused", err)
