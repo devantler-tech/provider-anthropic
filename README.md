@@ -194,10 +194,13 @@ and an adoption may not be saved, so the provider finds the object by name again
 
 Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds`, when they list
 at least one workspace, are its explicit workspace memberships, exactly: missing ones are added with
-`workspaceRole`, others are removed, and implicit memberships (such as the default workspace's) are
-left alone. Leave `workspaceIds` unset or empty to not manage memberships: an empty list removes
+`workspaceRole` and others are removed. Every service account is an implicit `workspace_user` of the
+default workspace, which is never removed; list that workspace to give the account another role
+there. Leave `workspaceIds` unset or empty to not manage memberships: an empty list removes
 none. The provider cannot give a service account the `admin` organization role — only the Console
-can — but an admin service account made there can still be adopted and managed.
+can — but an admin service account made there can still be adopted and managed. The exception is the
+service account the provider itself signs in with: a wrong role there would lock the provider out, so
+the provider refuses it with an error and it is managed in the Console.
 
 ### Federation rule connection details
 
