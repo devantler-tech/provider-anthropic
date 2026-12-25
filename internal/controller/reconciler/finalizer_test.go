@@ -13,7 +13,7 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/logging"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
-	resourcefake "github.com/crossplane/crossplane-runtime/v2/pkg/resource/fake"
+	xpfake "github.com/crossplane/crossplane-runtime/v2/pkg/resource/fake"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -26,7 +26,7 @@ import (
 )
 
 // manager is a fake manager that also records events.
-type manager struct{ *resourcefake.Manager }
+type manager struct{ *xpfake.Manager }
 
 func (manager) GetEventRecorderFor(string) record.EventRecorder { return record.NewFakeRecorder(10) }
 
@@ -51,7 +51,7 @@ func TestFirstReconcileKeepsStatus(t *testing.T) {
 	}
 	flags := &feature.Flags{}
 	flags.Enable(feature.EnableBetaManagementPolicies)
-	r := newReconciler(manager{&resourcefake.Manager{Client: kube, Scheme: scheme}},
+	r := newReconciler(manager{&xpfake.Manager{Client: kube, Scheme: scheme}},
 		controller.Options{Logger: logging.NewNopLogger(), Features: flags},
 		Kind{
 			GroupKind: v1alpha1.WorkspaceGroupKind,
