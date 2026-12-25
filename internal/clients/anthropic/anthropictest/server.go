@@ -192,9 +192,9 @@ type Server struct {
 	seq        int
 }
 
-// New starts a fake with only the default workspace. It stops with the test.
-func New(t testing.TB) *Server {
-	t.Helper()
+// NewServer returns a fake with only the default workspace. It does not listen:
+// serve its Handler.
+func NewServer() *Server {
 	s := &Server{
 		PageSize:        2,
 		TokenLifetime:   3600,
@@ -210,9 +210,23 @@ func New(t testing.TB) *Server {
 		ID: DefaultWorkspaceID, Type: "workspace", Name: "Default", CreatedAt: time.Unix(0, 0).UTC(),
 		DataResidency: DataResidency{AllowedInferenceGeos: "unrestricted", DefaultInferenceGeo: "global", WorkspaceGeo: "us"},
 	}
+	return s
+}
+
+// New starts a fake like NewServer. It stops with the test.
+func New(t testing.TB) *Server {
+	t.Helper()
+	s := NewServer()
+	s.Server = httptest.NewServer(s.Handler())
+	t.Cleanup(s.Close)
+	return s
+}
+
+// Handler serves the fake API.
+func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.routes(mux)
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Lock()
 		defer s.Unlock()
 		var body []byte
@@ -237,9 +251,7 @@ func New(t testing.TB) *Server {
 			}
 		}
 		mux.ServeHTTP(w, r)
-	}))
-	t.Cleanup(s.Close)
-	return s
+	})
 }
 
 // Fail makes the next request with the method and path answer status.
@@ -304,6 +316,20 @@ func (s *Server) AddServiceAccount(name string) *ServiceAccount {
 	a := &ServiceAccount{ID: s.id("svac_"), Type: "service_account", Name: name, OrganizationRole: "developer", CreatedAt: now()}
 	s.ServiceAccounts[a.ID] = a
 	return a
+}
+
+// AddOwnRule adds the federation rule the provider signs in with, and the admin
+// service account it targets, as every real organization has them.
+func (s *Server) AddOwnRule() {
+	account := s.AddServiceAccount("provider")
+	issuer := s.AddIssuer("provider", "https://provider.example.com")
+	r := s.AddRule("provider", issuer.ID, account.ID, DefaultWorkspaceID)
+	s.Lock()
+	defer s.Unlock()
+	account.OrganizationRole = "admin"
+	delete(s.Rules, r.ID)
+	r.ID, r.OAuthScope = FederationRuleID, "org:admin"
+	s.Rules[r.ID] = r
 }
 
 // AddIssuer adds a live discovery issuer and returns it.

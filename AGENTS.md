@@ -34,6 +34,7 @@ through the official SDK, `github.com/anthropics/anthropic-sdk-go/v2`, which sen
 | `internal/controller/config`                                                     | the `ClusterProviderConfig` usage controller                                   |
 | `cmd/provider`                                                                   | the provider binary                                                            |
 | `examples/**`                                                                    | install, provider config and one example per kind (placeholders, no IDs)       |
+| `hack/first-use.sh`, `hack/fake-api`                                             | tries `examples/` in a kind cluster, against the fake API (CI)                 |
 | `hack/validate-examples.sh`                                                      | applies `examples/` to a throwaway cluster with `--dry-run=server` (CI)        |
 | `build/`                                                                         | the `crossplane/build` submodule: make targets for build, lint, test, xpkg     |
 
@@ -131,8 +132,9 @@ make lint                # golangci-lint, 0 issues
 ```
 
 `make build` additionally assembles the Crossplane package image (xpkg) — it needs Docker and is what CI
-publishes on release. `make local-deploy` installs it into Crossplane on a kind cluster, and
-`hack/validate-examples.sh` dry-runs `examples/` against a disposable cluster; CI runs both. No test
+publishes on release. `make local-deploy` installs it into Crossplane on a kind cluster, `make first-use`
+then tries `examples/` there against the fake API, and
+`hack/validate-examples.sh` dry-runs `examples/` against a disposable cluster; CI runs all three. No test
 ever contacts the real Anthropic API.
 
 ## Generated artifacts — never hand-edit
