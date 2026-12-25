@@ -173,6 +173,7 @@ func TestMemberships(t *testing.T) {
 	}
 	srv.Unlock()
 	cr := newCR("ci", add.ID, change.ID, anthropictest.DefaultWorkspaceID)
+	cr.Spec.ForProvider.WorkspaceRole = ptr.To(defaultWorkspaceRole)
 	meta.SetExternalName(cr, a.ID)
 
 	e := NewExternal(c)
@@ -203,6 +204,34 @@ func TestMemberships(t *testing.T) {
 	obs, err = NewExternal(c).Observe(context.Background(), cr)
 	if err != nil || !obs.ResourceUpToDate {
 		t.Fatalf("Observe() after Update() = %+v, %v", obs, err)
+	}
+}
+
+// TestMembershipsUnsetRole adopts a service account without a workspaceRole in the
+// spec: the roles it has in listed workspaces stay, also the implicit one, and
+// only a new membership gets the default role.
+func TestMembershipsUnsetRole(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	a := srv.AddServiceAccount("ci")
+	add, user, admin := srv.AddWorkspace("add"), srv.AddWorkspace("user"), srv.AddWorkspace("admin")
+	srv.Lock()
+	srv.Memberships[a.ID] = []anthropictest.Membership{
+		{ServiceAccountID: a.ID, WorkspaceID: user.ID, WorkspaceRole: workspaceUser},
+		{ServiceAccountID: a.ID, WorkspaceID: admin.ID, WorkspaceRole: "workspace_admin"},
+	}
+	srv.Unlock()
+	cr := newCR("ci", user.ID, admin.ID, anthropictest.DefaultWorkspaceID)
+	meta.SetExternalName(cr, a.ID)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
+	if err != nil || !obs.ResourceUpToDate {
+		t.Fatalf("Observe() = %+v, %v; want roles that the spec does not set left alone", obs, err)
+	}
+
+	cr.Spec.ForProvider.WorkspaceIDs = append(cr.Spec.ForProvider.WorkspaceIDs, add.ID)
+	controllertest.UpdateObserved(t, NewExternal(c), cr)
+	want := map[string]string{user.ID: workspaceUser, admin.ID: "workspace_admin", add.ID: defaultWorkspaceRole}
+	if got := explicit(srv, a.ID); !maps.Equal(got, want) {
+		t.Fatalf("memberships after Update() = %v, want %v", got, want)
 	}
 }
 
