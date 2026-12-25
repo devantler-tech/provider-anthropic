@@ -83,7 +83,9 @@ issuers, and a `jti` is single-use per issuer.
   archived ID counts as gone and is dropped from the external name, so a replacement whose create
   response was lost is adopted by name, not created twice. `TestFind`, `TestFindForgetsGoneID`
   and every controller's `TestObserve*` guard it.
-- **Only a real 404 means gone.** Any other error is an error, never "does not exist".
+- **Only Anthropic's own 404 means gone.** It has the error type `not_found_error`. Any other 404,
+  such as a proxy's page, is an error, never "does not exist". `TestOnlyAnthropicSaysMissing` and
+  `TestObserveProxyNotFound` guard it.
 - **Update sends only what the user set and what differs.** `Update` uses the spec as it was before
   `Observe` late-initialized it in the same reconcile. Every controller's
   `TestUpdateSendsOnlyChangedFields` (or `…ManagedFields`) guards it; `TestUpdateKeepsConsoleAdmin`

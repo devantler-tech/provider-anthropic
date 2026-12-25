@@ -99,6 +99,24 @@ func TestObserveArchived(t *testing.T) {
 	}
 }
 
+// TestObserveProxyNotFound proves that a proxy's 404 neither makes the
+// provider forget a workspace and create a second one, nor release it.
+func TestObserveProxyNotFound(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	w := srv.AddWorkspace("old-name")
+	path := "/v1/organizations/workspaces/" + w.ID
+	cr := newCR(name)
+	meta.SetExternalName(cr, w.ID)
+	srv.FailFromProxy("GET", path, 404, "404 page not found")
+	if obs, err := NewExternal(c).Observe(context.Background(), cr); err == nil || meta.GetExternalName(cr) != w.ID {
+		t.Errorf("Observe() = %+v, %v, external name %q; want an error and the ID kept", obs, err, meta.GetExternalName(cr))
+	}
+	srv.FailFromProxy("POST", path+"/archive", 404, "404 page not found")
+	if _, err := NewExternal(c).Delete(context.Background(), cr); err == nil {
+		t.Error("Delete() after a proxy's 404 succeeded")
+	}
+}
+
 func TestObserveDrift(t *testing.T) {
 	srv, c := controllertest.Client(t)
 	w := srv.AddWorkspace(name)
