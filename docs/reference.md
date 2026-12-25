@@ -71,7 +71,7 @@ others are removed. Without a `workspaceRole`, the account keeps the role it alr
 workspace, and a new membership gets `workspace_developer`. Leave `workspaceIds` unset or empty to
 not manage memberships: an empty list removes none.
 
-Up to v1.0.6 an unset `workspaceRole` was stored as `workspace_developer`. Upgrading does not remove
+Up to v1.0.7 an unset `workspaceRole` was stored as `workspace_developer`. Upgrading does not remove
 the stored value, so the provider keeps enforcing it. If you did not set the field yourself, remove it
 once, after the upgrade, from each `ServiceAccount` that existed before it:
 
@@ -81,7 +81,7 @@ kubectl patch serviceaccounts.anthropic.m.crossplane.io <name> -n <namespace> --
 ```
 
 A new `ServiceAccount` that lists the default workspace without a `workspaceRole` now stays
-`workspace_user` there. Up to v1.0.6 it became `workspace_developer`.
+`workspace_user` there. Up to v1.0.7 it became `workspace_developer`.
 
 Every service account is an implicit `workspace_user` of the default workspace. List that workspace
 and set `workspaceRole` to give the account another role there. Taking it off the list while other
