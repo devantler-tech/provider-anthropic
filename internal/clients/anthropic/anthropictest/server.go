@@ -169,6 +169,9 @@ type Server struct {
 	// PageSize is the largest page the lists return, so that tests cross
 	// page boundaries.
 	PageSize int
+	// AcceptAssertion, when set, decides which identity tokens the exchange
+	// accepts, as the rule of a real organization does. Unset, it accepts any.
+	AcceptAssertion func(assertion string) bool
 	// TokenLifetime is the expires_in of exchanged access tokens, in
 	// seconds. Zero leaves expires_in out.
 	TokenLifetime int
@@ -426,7 +429,8 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "")
 	case s.assertions[e.Assertion]:
 		writeOAuthError(w, http.StatusUnauthorized, "invalid_grant", "jti_reused: "+e.Assertion)
-	case e.OrganizationID != OrganizationID || e.FederationRuleID != FederationRuleID:
+	case e.OrganizationID != OrganizationID || e.FederationRuleID != FederationRuleID ||
+		(s.AcceptAssertion != nil && !s.AcceptAssertion(e.Assertion)):
 		s.assertions[e.Assertion] = true
 		writeOAuthError(w, http.StatusUnauthorized, "invalid_grant", "Authentication failed for "+e.Assertion)
 	default:
