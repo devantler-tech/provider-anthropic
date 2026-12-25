@@ -33,6 +33,7 @@ import (
 )
 
 const (
+	errCopy             = "cannot copy the managed resource"
 	errNoProviderConfig = "no providerConfigRef is set"
 	errNotCluster       = "providerConfigRef.kind must be ClusterProviderConfig: this provider has no namespaced ProviderConfig, because its Anthropic identity is the provider pod's own and must not be usable by every namespace"
 	errGetCPC           = "cannot get ClusterProviderConfig"
@@ -137,6 +138,7 @@ func Setup(mgr ctrl.Manager, o controller.Options, k Kind) error {
 		// (adoption), never derived from the resource name, so the
 		// default name-as-external-name initializer is replaced with none.
 		managed.WithInitializers(),
+		managed.WithFinalizer(newFinalizer(mgr.GetClient())),
 		// A create whose answer was lost is safe to retry: Observe then
 		// adopts the object by its name instead of creating another.
 		managed.WithDeterministicExternalName(true),
@@ -170,6 +172,31 @@ func Setup(mgr ctrl.Manager, o controller.Options, k Kind) error {
 		WithEventFilter(resource.DesiredStateChanged()).
 		For(k.Object).
 		Complete(ratelimiter.NewReconciler(name, r, o.GlobalRateLimiter))
+}
+
+// newFinalizer returns the finalizer of managed resources. Unlike the default
+// one, it keeps the status that Observe set.
+func newFinalizer(kube client.Client) resource.Finalizer {
+	return finalizer{resource.NewAPIFinalizer(kube, managed.FinalizerName)}
+}
+
+// finalizer adds the finalizer to a copy of the managed resource. The API
+// server's answer to an update holds the stored status, which would replace the
+// one that Observe just set and that is not stored yet. An existing resource could
+// then show no Ready condition until the next poll.
+type finalizer struct{ resource.Finalizer }
+
+func (f finalizer) AddFinalizer(ctx context.Context, obj resource.Object) error {
+	updated, ok := obj.DeepCopyObject().(resource.Object)
+	if !ok {
+		return errors.New(errCopy)
+	}
+	if err := f.Finalizer.AddFinalizer(ctx, updated); err != nil {
+		return err
+	}
+	obj.SetFinalizers(updated.GetFinalizers())
+	obj.SetResourceVersion(updated.GetResourceVersion())
+	return nil
 }
 
 // NewUsageTracker returns the ProviderConfigUsage tracker of this provider.
