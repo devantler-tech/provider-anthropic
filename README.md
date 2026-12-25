@@ -158,8 +158,9 @@ Resources refer to each other by Kubernetes name (`workspaceIdRefs`, `issuerIdRe
 `target.serviceAccountIdRef`, `workspaceIdRef`) or label selector, and the provider fills in the
 Anthropic IDs. You can also write the IDs (`wrkspc_…`, `svac_…`, `fdis_…`) directly.
 
-If an object with the same name already exists in Anthropic, the provider adopts it instead of creating
-a second one. The [reference](docs/reference.md) covers
+When a resource has no external name yet and exactly one live object in Anthropic has its name, the
+provider adopts that object instead of creating a second one; if several have it, the resource reports an
+error. The [reference](docs/reference.md) covers
 [adoption](docs/reference.md#adoption-by-name), [what can change](docs/reference.md#what-can-change)
 after creation, the [connection details](docs/reference.md#federation-rule-connection-details) of a
 `FederationRule`, and [running the provider](docs/reference.md#operate).
