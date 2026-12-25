@@ -156,6 +156,8 @@ type failure struct {
 	method, path string
 	status       int
 	errType      string
+	body         string
+	page         bool
 }
 
 // A Server is the fake. Lock it to read or change its state while a test
@@ -225,6 +227,11 @@ func New(t testing.TB) *Server {
 		for i, f := range s.failures {
 			if f.method == r.Method && f.path == r.URL.Path {
 				s.failures = slices.Delete(s.failures, i, i+1)
+				if f.page {
+					w.WriteHeader(f.status)
+					_, _ = io.WriteString(w, f.body) //nolint:errcheck // The client sees a short body.
+					return
+				}
 				writeError(w, f.status, f.errType, "injected failure")
 				return
 			}
@@ -240,6 +247,14 @@ func (s *Server) Fail(method, path string, status int, errType string) {
 	s.Lock()
 	defer s.Unlock()
 	s.failures = append(s.failures, failure{method: method, path: path, status: status, errType: errType})
+}
+
+// FailFromProxy makes the next request with the method and path answer status
+// with a body that Anthropic did not write, as a proxy would.
+func (s *Server) FailFromProxy(method, path string, status int, body string) {
+	s.Lock()
+	defer s.Unlock()
+	s.failures = append(s.failures, failure{method: method, path: path, status: status, body: body, page: true})
 }
 
 // RevokeTokens makes every access token issued so far invalid.
