@@ -73,7 +73,7 @@ not manage memberships: an empty list removes none.
 
 Up to v1.0.6 an unset `workspaceRole` was stored as `workspace_developer`. Upgrading does not remove
 the stored value, so the provider keeps enforcing it. If you did not set the field yourself, remove it
-once from each `ServiceAccount` that existed before the upgrade:
+once, after the upgrade, from each `ServiceAccount` that existed before it:
 
 ```bash
 kubectl patch serviceaccounts.anthropic.m.crossplane.io <name> -n <namespace> --type json \
