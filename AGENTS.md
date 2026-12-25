@@ -84,7 +84,8 @@ issuers, and a `jti` is single-use per issuer.
   response was lost is adopted by name, not created twice. `TestFind`, `TestFindForgetsGoneID`
   and every controller's `TestObserve*` guard it.
 - **Only Anthropic's own 404 means gone.** It has the error type `not_found_error`. Any other 404,
-  such as a proxy's page, is an error, never "does not exist". `TestOnlyAnthropicSaysMissing` and
+  such as a proxy's page, is an error, never "does not exist". Anthropic may answer an unknown
+  route with that type too, so a wrong path could still read as gone. `TestOnlyAnthropicSaysMissing` and
   `TestObserveProxyNotFound` guard it.
 - **Update sends only what the user set and what differs.** `Update` uses the spec as it was before
   `Observe` late-initialized it in the same reconcile. Every controller's
