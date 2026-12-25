@@ -46,10 +46,16 @@ func (e *APIError) Error() string {
 	if e.RequestID != "" {
 		b.WriteString(" (request-id " + e.RequestID + ")")
 	}
-	if hint := hintFor(e.StatusCode); hint != "" {
+	if hint := hintFor(e.StatusCode); hint != "" && (e.StatusCode != http.StatusNotFound || e.missing()) {
 		b.WriteString("; " + hint)
 	}
 	return b.String()
+}
+
+// missing reports whether Anthropic itself says that the object does not
+// exist. A 404 without its error type proves nothing: a proxy sends one too.
+func (e *APIError) missing() bool {
+	return e.StatusCode == http.StatusNotFound && e.Type == "not_found_error"
 }
 
 // hintFor says what an error status usually means for this provider.
@@ -80,8 +86,12 @@ func statusOf(err error) int {
 	return 0
 }
 
-// IsNotFound reports whether err is an HTTP 404 of the Anthropic API.
-func IsNotFound(err error) bool { return statusOf(err) == http.StatusNotFound }
+// IsNotFound reports whether err is Anthropic's own answer that the object
+// does not exist.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.missing()
+}
 
 // IsConflict reports whether err is an HTTP 409 of the Anthropic API.
 func IsConflict(err error) bool { return statusOf(err) == http.StatusConflict }

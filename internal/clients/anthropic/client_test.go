@@ -79,7 +79,6 @@ func TestErrorMapping(t *testing.T) {
 		{http.StatusBadRequest, IsBadRequest, "invalid, or the object is archived"},
 		{http.StatusUnauthorized, IsUnauthorized, "rejected the access token"},
 		{http.StatusForbidden, IsForbidden, "must grant org:admin"},
-		{http.StatusNotFound, IsNotFound, "does not exist"},
 		{http.StatusConflict, IsConflict, "already taken"},
 	}
 	for _, tc := range cases {
@@ -109,6 +108,36 @@ func TestErrorMapping(t *testing.T) {
 				if strings.Contains(msg, leak) {
 					t.Errorf("error %q repeats %q", msg, leak)
 				}
+			}
+		})
+	}
+}
+
+// TestOnlyAnthropicSaysMissing proves that a 404 means a missing object only
+// with Anthropic's own error type. A proxy's 404 read as a missing workspace
+// would create a second one, or release an archived one that is still live.
+func TestOnlyAnthropicSaysMissing(t *testing.T) {
+	const missing = `{"type":"error","error":{"type":"not_found_error","message":"workspace not found"}}`
+	for name, tc := range map[string]struct {
+		status  int
+		body    string
+		missing bool
+	}{
+		"Anthropic":  {http.StatusNotFound, missing, true},
+		"Empty":      {http.StatusNotFound, "", false},
+		"Page":       {http.StatusNotFound, "<html><body>404 Not Found</body></html>", false},
+		"OtherJSON":  {http.StatusNotFound, `{"error":{"code":404,"status":"NOT_FOUND"}}`, false},
+		"OtherType":  {http.StatusNotFound, `{"error":{"type":"some_error"}}`, false},
+		"BadGateway": {http.StatusBadGateway, missing, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := anthropictest.New(t)
+			c, _, _ := newTestClient(t, srv)
+			ws := srv.AddWorkspace("apps")
+			srv.FailFromProxy("GET", "/v1/organizations/workspaces/"+ws.ID, tc.status, tc.body)
+			_, err := c.GetWorkspace(context.Background(), ws.ID)
+			if err == nil || IsNotFound(err) != tc.missing || strings.Contains(err.Error(), "does not exist") != tc.missing {
+				t.Errorf("GetWorkspace() error = %v, want missing %t", err, tc.missing)
 			}
 		})
 	}
