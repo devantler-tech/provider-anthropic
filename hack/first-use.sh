@@ -9,7 +9,8 @@
 # provider in its pod, because the provider accepts plain HTTP only there. No
 # organization is needed and nothing leaves the cluster.
 #
-# Usage: make first-use, after make local-deploy.
+# Usage: make first-use, after make local-deploy. It works once per cluster: run
+# make controlplane.down and make local-deploy before the next time.
 
 set -euo pipefail
 
@@ -21,7 +22,7 @@ NAMESPACE=anthropic-admin
 RUNTIME_CONFIG=runtimeconfig-provider-anthropic
 
 # Never touch another cluster than the disposable one.
-kubectl() { "${KUBECTL}" --context "kind-${KIND_CLUSTER_NAME}" "$@"; }
+kubectl() { command "${KUBECTL}" --context "kind-${KIND_CLUSTER_NAME}" "$@"; }
 
 work="$(mktemp -d)"
 show_state() {
@@ -75,7 +76,7 @@ if [[ "${replaced}" != true ]]; then
 fi
 
 echo "==> Configuring the provider with the examples"
-kubectl create namespace "${NAMESPACE}"
+kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
 sed -e "s|REPLACE_WITH_ORGANIZATION_ID|${ORGANIZATION_ID}|" -e "s|fdrl_REPLACE_WITH_BOOTSTRAP_RULE_ID|fdrl_provider|" \
 	"${ROOT}/examples/providerconfig/secret.yaml" >"${work}/secret.yaml"
 grep -q "\"${ORGANIZATION_ID}\"" "${work}/secret.yaml"

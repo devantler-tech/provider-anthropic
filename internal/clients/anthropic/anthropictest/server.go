@@ -318,6 +318,20 @@ func (s *Server) AddServiceAccount(name string) *ServiceAccount {
 	return a
 }
 
+// AddOwnRule adds the federation rule the provider signs in with, and the admin
+// service account it targets, as every real organization has them.
+func (s *Server) AddOwnRule() {
+	account := s.AddServiceAccount("provider")
+	issuer := s.AddIssuer("provider", "https://provider.example.com")
+	r := s.AddRule("provider", issuer.ID, account.ID, DefaultWorkspaceID)
+	s.Lock()
+	defer s.Unlock()
+	account.OrganizationRole = "admin"
+	delete(s.Rules, r.ID)
+	r.ID, r.OAuthScope = FederationRuleID, "org:admin"
+	s.Rules[r.ID] = r
+}
+
 // AddIssuer adds a live discovery issuer and returns it.
 func (s *Server) AddIssuer(name, issuerURL string) *FederationIssuer {
 	s.Lock()

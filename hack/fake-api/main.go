@@ -15,9 +15,12 @@ import (
 )
 
 func main() {
+	fake := anthropictest.NewServer()
+	fake.AddOwnRule()
+
 	server := &http.Server{
 		Addr:              "127.0.0.1:8000",
-		Handler:           anthropictest.NewServer().Handler(),
+		Handler:           fake.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Fatal(server.ListenAndServe())
