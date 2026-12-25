@@ -25,7 +25,7 @@ import (
 	"github.com/devantler-tech/provider-anthropic/internal/controller/reconciler"
 )
 
-// defaultWorkspaceRole is the CRD default of spec.forProvider.workspaceRole.
+// defaultWorkspaceRole is the role of a new membership when the spec sets none.
 const defaultWorkspaceRole = "workspace_developer"
 
 const (
@@ -230,16 +230,15 @@ func (e *external) Disconnect(context.Context) error { return nil }
 // to change its role in, and the explicit memberships to remove, so that its
 // explicit memberships are exactly spec.forProvider.workspaceIds. Without
 // workspaceIds the memberships are not managed. An implicit membership is
-// never removed, and satisfies a workspace that the spec lists only when it has
-// the role the spec asks for.
+// never removed. A membership that exists, implicit or not, is changed only when
+// the spec sets another role.
 func membershipChanges(p v1alpha1.ServiceAccountParameters, observed []anthropic.Membership) (add, remove []string) {
 	if len(p.WorkspaceIDs) == 0 {
 		return nil, nil
 	}
-	role := ptr.Deref(p.WorkspaceRole, defaultWorkspaceRole)
 	for _, ws := range p.WorkspaceIDs {
 		i := slices.IndexFunc(observed, func(m anthropic.Membership) bool { return m.WorkspaceID == ws })
-		if i < 0 || observed[i].WorkspaceRole != role {
+		if i < 0 || p.WorkspaceRole != nil && observed[i].WorkspaceRole != *p.WorkspaceRole {
 			add = append(add, ws)
 		}
 	}

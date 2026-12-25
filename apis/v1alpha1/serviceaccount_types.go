@@ -52,8 +52,8 @@ type ServiceAccountParameters struct {
 	// removes the others. Unset or empty, memberships are not managed: an
 	// empty list removes none. The implicit membership in the organization's
 	// default workspace is never removed. It has the role workspace_user: list
-	// the default workspace to give the account another role there. Emptying
-	// the list afterwards leaves that role in place.
+	// the default workspace and set workspaceRole to give the account another
+	// role there. Emptying the list afterwards leaves that role in place.
 	// +crossplane:generate:reference:type=Workspace
 	// +crossplane:generate:reference:refFieldName=WorkspaceIDRefs
 	// +crossplane:generate:reference:selectorFieldName=WorkspaceIDSelector
@@ -74,9 +74,10 @@ type ServiceAccountParameters struct {
 	// +kubebuilder:validation:XValidation:rule="!has(self.__namespace__)",message="references and selectors stay in the resource's own namespace: leave namespace unset"
 	WorkspaceIDSelector *xpv2.NamespacedSelector `json:"workspaceIdSelector,omitempty"`
 
-	// WorkspaceRole of the service account in each workspace of workspaceIds.
+	// WorkspaceRole of the service account in each workspace of workspaceIds. When
+	// unset, the account keeps the role it has in a workspace, and a new
+	// membership gets workspace_developer.
 	// +kubebuilder:validation:Enum=workspace_admin;workspace_developer;workspace_restricted_developer;workspace_user
-	// +kubebuilder:default=workspace_developer
 	// +optional
 	WorkspaceRole *string `json:"workspaceRole,omitempty"`
 }

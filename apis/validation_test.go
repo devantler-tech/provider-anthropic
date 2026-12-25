@@ -418,6 +418,18 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+// TestNoDefaultWorkspaceRole proves that an unset role stays unset: a default
+// would change the role an account already has in a workspace.
+func TestNoDefaultWorkspaceRole(t *testing.T) {
+	c := loadCRDs(t)[group+"/v1alpha1/ServiceAccount"]
+	obj := manifest(t, `{kind: ServiceAccount, spec: {forProvider: {name: ci, workspaceIds: [wrkspc_a]}}}`)
+	wantErrors(t, c.validate(obj), "")
+	p := obj["spec"].(map[string]any)["forProvider"].(map[string]any)
+	if got, ok := p["workspaceRole"]; ok {
+		t.Fatalf("workspaceRole = %v, want it unset", got)
+	}
+}
+
 // TestTransitionRules proves the rules that guard fields Anthropic cannot
 // change.
 func TestTransitionRules(t *testing.T) {
