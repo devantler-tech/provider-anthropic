@@ -228,12 +228,12 @@ func (e *external) Disconnect(context.Context) error { return nil }
 
 // membershipChanges returns the workspaces to add the service account to, or
 // to change its role in, and the explicit memberships to remove, so that its
-// explicit memberships are exactly spec.forProvider.workspaceIds. Without
-// workspaceIds the memberships are not managed. An implicit membership is
+// explicit memberships are exactly spec.forProvider.workspaceIds. A nil
+// list leaves them unmanaged. An empty list clears them. An implicit membership is
 // never removed. A membership that exists, implicit or not, is changed only when
 // the spec sets another role.
 func membershipChanges(p v1alpha1.ServiceAccountParameters, observed []anthropic.Membership) (add, remove []string) {
-	if len(p.WorkspaceIDs) == 0 {
+	if p.WorkspaceIDs == nil {
 		return nil, nil
 	}
 	for _, ws := range p.WorkspaceIDs {

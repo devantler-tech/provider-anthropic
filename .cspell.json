@@ -124,6 +124,7 @@
     "nprocs",
     "objs",
     "oidc",
+    "omitzero",
     "passwd",
     "pculist",
     "prealloc",

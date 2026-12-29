@@ -92,9 +92,9 @@ issuers, and a `jti` is single-use per issuer.
   `Observe` late-initialized it in the same reconcile. Every controller's
   `TestUpdateSendsOnlyChangedFields` (or `…ManagedFields`) guards it; `TestUpdateKeepsConsoleAdmin`
   guards that an unchanged `admin` role is never sent.
-- **Memberships are exactly `workspaceIds` when it lists any.** Unset or empty, memberships are
-  not managed and existing explicit ones stay. Implicit memberships are never removed.
-  `TestMemberships*` guard it.
+- **Explicit memberships match `workspaceIds` when set.** An empty list clears all explicit
+  memberships. Omitting the list leaves them unmanaged. Implicit memberships are never removed.
+  `TestMemberships*` and `TestServiceAccountWorkspaceIDsRoundTrip` guard this distinction.
 - **A federation rule's connection details are exactly** `FEDERATION_RULE_ID`, `ORGANIZATION_ID`,
   `SERVICE_ACCOUNT_ID`, `WORKSPACE_ID`. `TestConnectionDetailKeys` and `wantDetails` in
   `federationrule_test.go` guard it.

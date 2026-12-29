@@ -158,6 +158,14 @@ Resources refer to each other by Kubernetes name (`workspaceIdRefs`, `issuerIdRe
 `target.serviceAccountIdRef`, `workspaceIdRef`) or label selector, and the provider fills in the
 Anthropic IDs. You can also write the IDs (`wrkspc_…`, `svac_…`, `fdis_…`) directly.
 
+For a `ServiceAccount`, set `spec.forProvider.workspaceIds: []` to remove every explicit
+membership. The implicit membership in the default workspace stays. To leave memberships
+unmanaged, omit `workspaceIds`. In either case remove `workspaceIdRefs` and
+`workspaceIdSelector` too, since they can repopulate the list.
+
+**Before upgrading**, check for existing `workspaceIds: []` values. Earlier versions treated
+an empty list as unmanaged. Omit the field to keep that behaviour.
+
 When a resource has no external name yet and exactly one live object in Anthropic has its name, the
 provider adopts that object instead of creating a second one; if several have it, the resource reports an
 error. The [reference](docs/reference.md) covers

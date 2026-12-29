@@ -6,6 +6,8 @@ package v1alpha1
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -39,6 +41,37 @@ func kube(t *testing.T, objs ...client.Object) client.Client {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+}
+
+// A saved ServiceAccount must still distinguish an explicit request to clear
+// memberships from an omitted list after reference resolution.
+func TestServiceAccountWorkspaceIDsRoundTrip(t *testing.T) {
+	for name, ids := range map[string][]string{"Unset": nil, "Empty": {}, "Listed": {"wrkspc_apps"}} {
+		t.Run(name, func(t *testing.T) {
+			sa := named(&ServiceAccount{}, ns, "ci", "", nil)
+			sa.Spec.ForProvider = ServiceAccountParameters{Name: "ci", WorkspaceIDs: ids}
+			if err := sa.ResolveReferences(context.Background(), kube(t)); err != nil {
+				t.Fatal(err)
+			}
+			if got := sa.Spec.ForProvider.WorkspaceIDs; !reflect.DeepEqual(got, ids) {
+				t.Fatalf("workspaceIds after resolution = %#v, want %#v", got, ids)
+			}
+			data, err := json.Marshal(sa)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), `"workspaceIds"`) != (ids != nil) {
+				t.Fatalf("unexpected workspaceIds presence for %#v in %s", ids, data)
+			}
+			var saved ServiceAccount
+			if err := json.Unmarshal(data, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if got := saved.Spec.ForProvider.WorkspaceIDs; !reflect.DeepEqual(got, ids) {
+				t.Fatalf("workspaceIds after round trip = %#v, want %#v", got, ids)
+			}
+		})
+	}
 }
 
 func TestServiceAccountResolvesWorkspaceRefs(t *testing.T) {
