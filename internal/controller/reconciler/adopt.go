@@ -64,8 +64,12 @@ func WorkspaceLookup(c *anthropic.Client) Lookup[anthropic.Workspace] {
 func Find[O any](ctx context.Context, mg resource.Managed, name string, l Lookup[O]) (obj *O, adopted bool, err error) {
 	if id := meta.GetExternalName(mg); strings.HasPrefix(id, l.Prefix) {
 		o, err := l.byID(ctx, id)
-		if err == nil && o == nil && Creates(mg) {
-			meta.RemoveAnnotations(mg, meta.AnnotationKeyExternalName)
+		if err == nil && o == nil {
+			if Creates(mg) {
+				meta.RemoveAnnotations(mg, meta.AnnotationKeyExternalName)
+			} else {
+				markMissing(mg)
+			}
 		}
 		return o, false, err
 	}
@@ -75,12 +79,23 @@ func Find[O any](ctx context.Context, mg resource.Managed, name string, l Lookup
 	}
 	switch len(found) {
 	case 0:
+		if !Creates(mg) {
+			markMissing(mg)
+		}
 		return nil, false, nil
 	case 1:
 		meta.SetExternalName(mg, l.ID(found[0]))
 		return found[0], true, nil
 	default:
 		return nil, false, errors.Errorf("%d live %ss are named %q, so the provider cannot tell which one to manage; set the crossplane.io/external-name annotation to the ID of that one", len(found), l.Kind, name)
+	}
+}
+
+// Without Create, the managed reconciler can report a failed observation
+// without changing Ready. Clear it only after confirming the object is gone.
+func markMissing(mg resource.Managed) {
+	if !meta.WasDeleted(mg) {
+		mg.SetConditions(xpv2.Unavailable().WithMessage("The Anthropic object is missing or archived."))
 	}
 }
 

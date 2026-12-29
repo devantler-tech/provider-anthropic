@@ -6,14 +6,24 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
+	xpfake "github.com/crossplane/crossplane-runtime/v2/pkg/resource/fake"
+	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/devantler-tech/provider-anthropic/apis/v1alpha1"
 	"github.com/devantler-tech/provider-anthropic/internal/clients/anthropic"
@@ -46,6 +56,51 @@ func TestObserveNotFound(t *testing.T) {
 	if meta.GetExternalName(cr) != "" {
 		t.Fatalf("Observe() set external name %q", meta.GetExternalName(cr))
 	}
+}
+
+// A failed lookup tells us nothing about availability. A confirmed absence
+// must clear Ready even when Create will never run to set Creating.
+func TestObserveOnlyReadiness(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	w := srv.AddWorkspace(name)
+	cr := newCR(name)
+	meta.SetExternalName(cr, w.ID)
+	cr.SetManagementPolicies(xpv2.ManagementPolicies{xpv2.ManagementActionObserve})
+	cr.SetFinalizers([]string{managed.FinalizerName})
+
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.SchemeBuilder.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cr).WithStatusSubresource(cr).Build()
+	connect := managed.TypedExternalConnectorFn[*v1alpha1.Workspace](func(context.Context, *v1alpha1.Workspace) (managed.TypedExternalClient[*v1alpha1.Workspace], error) {
+		return NewExternal(c), nil
+	})
+	r := managed.NewReconciler(&xpfake.Manager{Client: kube, Scheme: scheme},
+		resource.ManagedKind(v1alpha1.WorkspaceGroupVersionKind),
+		managed.WithInitializers(), managed.WithManagementPolicies(), managed.WithTypedExternalConnector(connect))
+	req := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(cr)}
+	check := func(ready, synced corev1.ConditionStatus) {
+		t.Helper()
+		_, err := r.Reconcile(t.Context(), req)
+		got := &v1alpha1.Workspace{}
+		if err = errors.Join(err, kube.Get(t.Context(), req.NamespacedName, got)); err != nil {
+			t.Fatal(err)
+		}
+		if cond := got.GetCondition(xpv2.TypeReady); cond.Status != ready {
+			t.Fatalf("Ready = %+v, want %s", cond, ready)
+		}
+		if cond := got.GetCondition(xpv2.TypeSynced); cond.Status != synced {
+			t.Fatalf("Synced = %+v, want %s", cond, synced)
+		}
+	}
+	path := "/v1/organizations/workspaces/" + w.ID
+	check(corev1.ConditionTrue, corev1.ConditionTrue)
+	srv.FailFromProxy("GET", path, 404, "404 page not found")
+	check(corev1.ConditionTrue, corev1.ConditionFalse)
+	srv.Fail("GET", path, 404, "not_found_error")
+	check(corev1.ConditionFalse, corev1.ConditionFalse)
+	check(corev1.ConditionTrue, corev1.ConditionTrue)
 }
 
 func TestObserveAdoptsByName(t *testing.T) {
