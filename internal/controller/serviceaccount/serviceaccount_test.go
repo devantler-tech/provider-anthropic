@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -176,14 +177,7 @@ func TestMemberships(t *testing.T) {
 	cr.Spec.ForProvider.WorkspaceRole = ptr.To(defaultWorkspaceRole)
 	meta.SetExternalName(cr, a.ID)
 
-	e := NewExternal(c)
-	obs, err := e.Observe(context.Background(), cr)
-	if err != nil || obs.ResourceUpToDate || obs.Diff != "workspaceIds" {
-		t.Fatalf("Observe() = %+v, %v; want the workspaces to differ", obs, err)
-	}
-	if _, err := e.Update(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
+	updateMemberships(t, NewExternal(c), cr)
 	want := map[string]string{
 		add.ID: defaultWorkspaceRole, change.ID: defaultWorkspaceRole,
 		// The implicit membership has the role workspace_user.
@@ -201,7 +195,7 @@ func TestMemberships(t *testing.T) {
 		}
 	}
 
-	obs, err = NewExternal(c).Observe(context.Background(), cr)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
 	if err != nil || !obs.ResourceUpToDate {
 		t.Fatalf("Observe() after Update() = %+v, %v", obs, err)
 	}
@@ -248,26 +242,60 @@ func TestMembershipsRole(t *testing.T) {
 	}
 }
 
-// TestMembershipsUnmanagedWithoutWorkspaceIDs leaves memberships alone when
-// workspaceIds is unset or empty: the provider drops an empty list whenever it
-// saves the resource, so the two cannot be told apart and neither removes any.
+// updateMemberships expects the memberships to differ from the spec and
+// corrects them.
+func updateMemberships(t *testing.T, e managed.TypedExternalClient[*v1alpha1.ServiceAccount], cr *v1alpha1.ServiceAccount) {
+	t.Helper()
+	obs, err := e.Observe(context.Background(), cr)
+	if err != nil || obs.ResourceUpToDate || obs.Diff != "workspaceIds" {
+		t.Fatalf("Observe() = %+v, %v; want the workspaces to differ", obs, err)
+	}
+	if _, err := e.Update(context.Background(), cr); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMembershipsUnmanagedWithoutWorkspaceIDs(t *testing.T) {
-	for name, ids := range map[string][]string{"Unset": nil, "Empty": {}} {
-		t.Run(name, func(t *testing.T) {
-			srv, c := controllertest.Client(t)
-			a := srv.AddServiceAccount("ci")
-			w := srv.AddWorkspace("apps")
-			srv.Lock()
-			srv.Memberships[a.ID] = []anthropictest.Membership{{ServiceAccountID: a.ID, WorkspaceID: w.ID, WorkspaceRole: workspaceUser}}
-			srv.Unlock()
-			cr := newCR("ci")
-			cr.Spec.ForProvider.WorkspaceIDs = ids
-			meta.SetExternalName(cr, a.ID)
-			obs, err := NewExternal(c).Observe(context.Background(), cr)
-			if err != nil || !obs.ResourceUpToDate {
-				t.Fatalf("Observe() = %+v, %v; memberships are not managed without workspaceIds", obs, err)
-			}
-		})
+	srv, c := controllertest.Client(t)
+	a := srv.AddServiceAccount("ci")
+	w := srv.AddWorkspace("apps")
+	srv.Lock()
+	srv.Memberships[a.ID] = []anthropictest.Membership{{ServiceAccountID: a.ID, WorkspaceID: w.ID, WorkspaceRole: workspaceUser}}
+	srv.Unlock()
+	cr := newCR("ci")
+	meta.SetExternalName(cr, a.ID)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
+	if err != nil || !obs.ResourceUpToDate {
+		t.Fatalf("Observe() = %+v, %v, want unmanaged memberships", obs, err)
+	}
+}
+
+func TestMembershipsClearExplicit(t *testing.T) {
+	srv, c := controllertest.Client(t)
+	a := srv.AddServiceAccount("ci")
+	apps, data := srv.AddWorkspace("apps"), srv.AddWorkspace("data")
+	srv.Lock()
+	srv.Memberships[a.ID] = []anthropictest.Membership{
+		{ServiceAccountID: a.ID, WorkspaceID: apps.ID, WorkspaceRole: workspaceUser},
+		{ServiceAccountID: a.ID, WorkspaceID: data.ID, WorkspaceRole: "workspace_admin"},
+	}
+	srv.Unlock()
+	cr := newCR("ci")
+	cr.Spec.ForProvider.WorkspaceIDs = []string{}
+	meta.SetExternalName(cr, a.ID)
+	updateMemberships(t, NewExternal(c), cr)
+	if got := explicit(srv, a.ID); len(got) != 0 {
+		t.Fatalf("explicit memberships after clearing = %v", got)
+	}
+	if n := len(srv.RequestsTo("DELETE", "/v1/organizations/service_accounts/"+a.ID+"/workspaces/"+anthropictest.DefaultWorkspaceID)); n != 0 {
+		t.Fatal("attempted to remove the implicit membership")
+	}
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
+	if err != nil || !obs.ResourceUpToDate {
+		t.Fatalf("Observe() after clearing = %+v, %v, want up to date", obs, err)
+	}
+	if got := cr.Status.AtProvider.Workspaces; len(got) != 1 || !got[0].Implicit || got[0].WorkspaceID != anthropictest.DefaultWorkspaceID {
+		t.Fatalf("memberships after clearing = %+v, want only the implicit default", got)
 	}
 }
 

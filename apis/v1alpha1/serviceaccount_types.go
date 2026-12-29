@@ -46,14 +46,13 @@ type ServiceAccountParameters struct {
 	OrganizationRole *string `json:"organizationRole,omitempty"`
 
 	// WorkspaceIDs are the workspaces (wrkspc_...) the service account is an
-	// explicit member of. When it lists at least one workspace, directly or
-	// through workspaceIdRefs or workspaceIdSelector, the provider makes the
-	// explicit memberships exactly this set: it adds the missing ones and
-	// removes the others. Unset or empty, memberships are not managed: an
-	// empty list removes none. The implicit membership in the organization's
-	// default workspace is never removed. It has the role workspace_user: list
-	// the default workspace and set workspaceRole to give the account another
-	// role there. Emptying the list afterwards leaves that role in place.
+	// explicit member of. The provider adds missing memberships and removes
+	// the others. Set an empty list to remove every explicit membership.
+	// Omit the field to leave memberships unmanaged. In either case omit
+	// workspaceIdRefs and workspaceIdSelector too, as they can fill the list.
+	// The implicit membership in the default workspace always stays. List
+	// that workspace and set workspaceRole to override its workspace_user
+	// role. Removing the explicit membership restores the implicit role.
 	// +crossplane:generate:reference:type=Workspace
 	// +crossplane:generate:reference:refFieldName=WorkspaceIDRefs
 	// +crossplane:generate:reference:selectorFieldName=WorkspaceIDSelector
@@ -62,7 +61,7 @@ type ServiceAccountParameters struct {
 	// +kubebuilder:validation:items:Pattern=`^wrkspc_`
 	// +listType=set
 	// +optional
-	WorkspaceIDs []string `json:"workspaceIds,omitempty"`
+	WorkspaceIDs []string `json:"workspaceIds,omitzero"`
 
 	// WorkspaceIDRefs reference Workspaces to fill workspaceIds with.
 	// +optional
