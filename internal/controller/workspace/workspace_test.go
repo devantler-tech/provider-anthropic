@@ -6,6 +6,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -78,14 +79,12 @@ func TestObserveOnlyReadiness(t *testing.T) {
 	r := managed.NewReconciler(&xpfake.Manager{Client: kube, Scheme: scheme},
 		resource.ManagedKind(v1alpha1.WorkspaceGroupVersionKind),
 		managed.WithInitializers(), managed.WithManagementPolicies(), managed.WithTypedExternalConnector(connect))
-	key := client.ObjectKeyFromObject(cr)
+	req := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(cr)}
 	check := func(ready, synced corev1.ConditionStatus) {
 		t.Helper()
-		if _, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := r.Reconcile(t.Context(), req)
 		got := &v1alpha1.Workspace{}
-		if err := kube.Get(t.Context(), key, got); err != nil {
+		if err = errors.Join(err, kube.Get(t.Context(), req.NamespacedName, got)); err != nil {
 			t.Fatal(err)
 		}
 		if cond := got.GetCondition(xpv2.TypeReady); cond.Status != ready {
