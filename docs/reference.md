@@ -65,11 +65,12 @@ and an adoption may not be saved, so the provider finds the object by name again
 | `FederationIssuer` | name, issuer URL, JWKS, `checkJti`, `maxJwtLifetimeSeconds`                          | —                                      |
 | `FederationRule`   | name, description, match, target, scope, token lifetime, workspace or all workspaces | issuer                                 |
 
-Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds`, when they list
-at least one workspace, are its explicit workspace memberships, exactly: missing ones are added and
-others are removed. Without a `workspaceRole`, the account keeps the role it already has in a listed
-workspace, and a new membership gets `workspace_developer`. Leave `workspaceIds` unset or empty to
-not manage memberships: an empty list removes none.
+Only fields the spec sets are compared and sent. A `ServiceAccount`'s `workspaceIds` sets its
+explicit workspace memberships. The provider adds missing memberships and removes the others.
+Use `workspaceIds: []` to remove every explicit membership. Omit `workspaceIds` to leave memberships
+unmanaged. Remove any `workspaceIdRefs` and `workspaceIdSelector` first so they cannot refill the list.
+Without a `workspaceRole`, the account keeps the role it already has in a listed workspace, and a new
+membership gets `workspace_developer`.
 
 Up to v1.0.7 an unset `workspaceRole` was stored as `workspace_developer`. Upgrading does not remove
 the stored value, so the provider keeps enforcing it. If you did not set the field yourself, remove it
@@ -84,9 +85,8 @@ A new `ServiceAccount` that lists the default workspace without a `workspaceRole
 `workspace_user` there. Up to v1.0.7 it became `workspace_developer`.
 
 Every service account is an implicit `workspace_user` of the default workspace. List that workspace
-and set `workspaceRole` to give the account another role there. Taking it off the list while other
-workspaces stay listed returns the account to `workspace_user`. Emptying the list leaves the last role
-in place, so set `workspaceRole: workspace_user` first to drop it.
+and set `workspaceRole` to give the account another role there. Removing this workspace from the list or
+setting `workspaceIds: []` removes the explicit role and restores the implicit `workspace_user` role.
 
 The provider cannot give a service account the `admin` organization role — only the Console can — but
 an admin service account made there can still be adopted and managed. The exception is the service
