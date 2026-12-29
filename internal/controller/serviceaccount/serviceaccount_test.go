@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -176,14 +177,7 @@ func TestMemberships(t *testing.T) {
 	cr.Spec.ForProvider.WorkspaceRole = ptr.To(defaultWorkspaceRole)
 	meta.SetExternalName(cr, a.ID)
 
-	e := NewExternal(c)
-	obs, err := e.Observe(context.Background(), cr)
-	if err != nil || obs.ResourceUpToDate || obs.Diff != "workspaceIds" {
-		t.Fatalf("Observe() = %+v, %v; want the workspaces to differ", obs, err)
-	}
-	if _, err := e.Update(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
+	updateMemberships(t, NewExternal(c), cr)
 	want := map[string]string{
 		add.ID: defaultWorkspaceRole, change.ID: defaultWorkspaceRole,
 		// The implicit membership has the role workspace_user.
@@ -201,7 +195,7 @@ func TestMemberships(t *testing.T) {
 		}
 	}
 
-	obs, err = NewExternal(c).Observe(context.Background(), cr)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
 	if err != nil || !obs.ResourceUpToDate {
 		t.Fatalf("Observe() after Update() = %+v, %v", obs, err)
 	}
@@ -248,6 +242,19 @@ func TestMembershipsRole(t *testing.T) {
 	}
 }
 
+// updateMemberships expects the memberships to differ from the spec and
+// corrects them.
+func updateMemberships(t *testing.T, e managed.TypedExternalClient[*v1alpha1.ServiceAccount], cr *v1alpha1.ServiceAccount) {
+	t.Helper()
+	obs, err := e.Observe(context.Background(), cr)
+	if err != nil || obs.ResourceUpToDate || obs.Diff != "workspaceIds" {
+		t.Fatalf("Observe() = %+v, %v; want the workspaces to differ", obs, err)
+	}
+	if _, err := e.Update(context.Background(), cr); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMembershipsUnmanagedWithoutWorkspaceIDs(t *testing.T) {
 	srv, c := controllertest.Client(t)
 	a := srv.AddServiceAccount("ci")
@@ -276,21 +283,14 @@ func TestMembershipsClearExplicit(t *testing.T) {
 	cr := newCR("ci")
 	cr.Spec.ForProvider.WorkspaceIDs = []string{}
 	meta.SetExternalName(cr, a.ID)
-	e := NewExternal(c)
-	obs, err := e.Observe(context.Background(), cr)
-	if err != nil || obs.ResourceUpToDate || obs.Diff != "workspaceIds" {
-		t.Fatalf("Observe() = %+v, %v, want workspaceIds drift", obs, err)
-	}
-	if _, err := e.Update(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
+	updateMemberships(t, NewExternal(c), cr)
 	if got := explicit(srv, a.ID); len(got) != 0 {
 		t.Fatalf("explicit memberships after clearing = %v", got)
 	}
 	if n := len(srv.RequestsTo("DELETE", "/v1/organizations/service_accounts/"+a.ID+"/workspaces/"+anthropictest.DefaultWorkspaceID)); n != 0 {
 		t.Fatal("attempted to remove the implicit membership")
 	}
-	obs, err = NewExternal(c).Observe(context.Background(), cr)
+	obs, err := NewExternal(c).Observe(context.Background(), cr)
 	if err != nil || !obs.ResourceUpToDate {
 		t.Fatalf("Observe() after clearing = %+v, %v, want up to date", obs, err)
 	}
