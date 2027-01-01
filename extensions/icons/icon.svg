@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Workspace connected to an identity badge</title>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#343052"/>
+  <rect x="10" y="14" width="30" height="36" rx="5" fill="#e9e9fc"/>
+  <path d="M16 23h18m-18 8h13m-13 8h10" fill="none" stroke="#343052" stroke-width="3" stroke-linecap="round"/>
+  <path d="M37 33h11" fill="none" stroke="#f5bf7d" stroke-width="3"/>
+  <circle cx="48" cy="33" r="10" fill="#f5bf7d"/>
+  <circle cx="48" cy="30" r="3" fill="#343052"/>
+  <path d="M42.5 38c0-2.5 2.4-4.5 5.5-4.5s5.5 2 5.5 4.5z" fill="#343052"/>
+</svg>
