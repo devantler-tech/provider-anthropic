@@ -193,6 +193,11 @@ vulnerability privately through
 [Report a vulnerability](https://github.com/devantler-tech/provider-anthropic/security/advisories/new)
 instead.
 
+## Maintainer
+
+[Devantler Tech](https://devantler.tech/) maintains this provider. For help rolling it out in your
+organization, see [integration services](https://devantler.tech/integrations/).
+
 ## License
 
 Apache-2.0, see [`LICENSE`](LICENSE).
