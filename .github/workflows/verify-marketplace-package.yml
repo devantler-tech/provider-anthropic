@@ -1,5 +1,5 @@
 ---
-# cspell:words alnum redir
+# cspell:words alnum redir Upbound
 name: Verify Marketplace package assets
 
 "on":
