@@ -43,7 +43,8 @@ Deleting this resource archives the workspace; [Deleting](#deleting) says how to
 
 ## Install
 
-You need a Kubernetes cluster with Crossplane v2 installed. Apply
+You need a Kubernetes cluster with Crossplane v2 installed. To check the publisher and pin the
+package before installing it, follow [Verify the package](#verify-the-package). To install by tag, apply
 [`examples/install.yaml`](examples/install.yaml), which names a recent
 [release](https://github.com/devantler-tech/provider-anthropic/releases):
 
@@ -72,6 +73,25 @@ spec:
   activate:
     - "*.anthropic.m.crossplane.io"
 ```
+
+### Verify the package
+
+With Cosign installed, verify the release named in [`examples/install.yaml`](examples/install.yaml):
+
+```sh
+VERSION=v1.0.9
+PACKAGE=ghcr.io/devantler-tech/provider-anthropic
+cosign verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/devantler-tech/provider-anthropic/.github/workflows/publish-provider-package.yml@refs/tags/${VERSION}" \
+  "${PACKAGE}:${VERSION}"
+```
+
+After Cosign succeeds, copy the full `docker-manifest-digest` value from its output, including the
+`sha256:` prefix. In a local copy of `examples/install.yaml`, set the `Provider` object's
+`spec.package` to `ghcr.io/devantler-tech/provider-anthropic@<verified-digest>`, replacing the
+placeholder with that value. Apply the local file with `kubectl apply -f install.yaml`.
+If verification fails, stop before applying it.
 
 ## Configure
 
